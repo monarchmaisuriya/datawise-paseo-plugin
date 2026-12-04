@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Add “Open Datawise beside chat” to workspace commands. It reveals and arranges the browser tab without running queries or changing connection approvals.
+- Require Paseo 0.19.1 or later and align the development SDK and lockfile.
+
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
 ## [Unreleased]

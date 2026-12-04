@@ -1,5 +1,7 @@
 <img src="datawise.png" width="160" alt="Datawise logo">
 
+Requires Paseo 0.19.1 or later. The workspace command “Open Datawise beside chat” reveals the browser tab beside the chat on wide layouts and uses the host's single-pane placement on compact screens. It does not run queries, choose connections or change approvals.
+
 # Datawise
 
 A database client for [Paseo](https://paseo.sh): browse, query, edit, import and export data from PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elasticsearch, Cassandra, DynamoDB and Neo4j. See [OVERVIEW.md](OVERVIEW.md) for what it does and its limits.

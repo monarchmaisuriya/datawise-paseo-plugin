@@ -7,6 +7,7 @@ import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
 import { receiveAgentOpen } from "./client/agent-open";
 import { receiveAgentChange } from "./client/agent-push";
+import { openDatawiseBeside } from "./client/layout";
 import { rpc, structureAttachment, subscriptions } from "./shared/contracts";
 
 const REOPEN_AFTER_MS = 5000;
@@ -27,6 +28,15 @@ export default function contribute(client: PluginClientContext) {
   client.addFilePanel({ id: "sql-file", title: "Run in Datawise", icon: "Database", files: { extensions: ["sql"] }, Component: SqlFilePanel });
   client.addFilePanel({ id: "sqlite-file", title: "SQLite in Datawise", icon: "Database", files: { extensions: ["sqlite", "sqlite3", "db"] }, Component: SqliteFilePanel });
   client.addAttachmentSource(structureAttachment);
+  client.addCommandCenterItem({
+    id: "open-datawise-beside",
+    title: "Open Datawise beside chat",
+    icon: "Columns2",
+    context: "workspace",
+    onSelect({ workspaceLayout }) {
+      openDatawiseBeside(workspaceLayout);
+    },
+  });
   client.addCommandCenterItem({
     id: "open-datawise",
     title: "Open Datawise",
