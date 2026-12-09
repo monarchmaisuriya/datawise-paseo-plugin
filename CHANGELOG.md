@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2
+
+- Require Paseo 0.20.2 or later on the daemon and app, pin the development SDK to 0.20.2, and align Zod with the SDK's 4.4.3 peer requirement. No stored-data or feature behavior changes.
+
 ## 0.8.1
 
 - Keep a confirmed import successful when Stop races its completed commit, rather than claiming the rows were rolled back.

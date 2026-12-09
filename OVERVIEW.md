@@ -94,4 +94,4 @@ Anyone with the daemon's manage permission can use saved connections, without se
 - Snowflake, BigQuery, Databricks and Db2 are not supported.
 - SQLite needs Node 22.5 or later on the daemon, which the Paseo desktop app includes. A SQLite file must already exist.
 
-Requires Paseo 0.16.0-beta.2 or later.
+Requires Paseo 0.20.2 or later.
