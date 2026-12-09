@@ -1,7 +1,7 @@
 {
   "name": "datawise",
   "private": true,
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "A database client for Paseo: browse, query, edit, import and export PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elasticsearch, Cassandra, DynamoDB and Neo4j.",
   "files": [
     "paseo-plugin.json",
@@ -45,7 +45,7 @@
     "ssh2": "^1.17.0"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.19.1",
+    "@getpaseo/plugin": "0.20.2",
     "@tanstack/react-query": "^5.106.1",
     "@types/mssql": "^12.3.0",
     "@types/node": "^24.19.2",
@@ -59,6 +59,6 @@
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7",
-    "zod": "^4.6.7"
+    "zod": "4.4.3"
   }
 }
