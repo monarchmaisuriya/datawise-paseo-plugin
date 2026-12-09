@@ -12,7 +12,7 @@ import { agentRowLevel } from "../shared/agent-access";
 import { type AgentRequest, AgentRequests } from "./agent-requests";
 import { HandlerRegistry, recordingHandlers } from "./agent-actions";
 import { type ActivityLog, agentTarget, createAgentTools, type OpenInTab, PROPOSED_RUN_MS } from "./agent-tool";
-import { CommitUnknown, ImportRolledBack, PartialRunError } from "./adapters/sql-base";
+import { CommitUnknown, ImportRolledBack, PartialRunError, PlanRefused } from "./adapters/sql-base";
 import { CELL_LIMIT } from "./cells";
 import { dataFolder } from "./paseo-home";
 import { errorMessage, guard } from "./errors";
@@ -21,6 +21,7 @@ import { type JobOutcome, Jobs } from "./jobs";
 import { Pool } from "./pool";
 import { PreferencesReader, preferencesDocument } from "./preferences";
 import { SideFile } from "./side-file";
+import { ImportReceipts, newImportReceipt } from "./import-receipts";
 import { structureOf, structureText } from "./structure";
 import { checkDestroyName, gate } from "./safety";
 import { secretDestination } from "../shared/connection-destination";
@@ -91,6 +92,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   const store = new Store(findFolder);
   const pool = new Pool(store);
   const jobs = new Jobs();
+  const importReceipts = new ImportReceipts(findFolder);
   let stopping = false;
   const historyTrims = new Set<Promise<void>>();
   const views = new SideFile(findFolder, "views.json", z.object({ views: z.record(z.string(), savedView) }), () => ({ views: {} }));
@@ -583,6 +585,11 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
     ),
   );
 
+  server.handle(rpc.listImportReceipts, guard(async (ref: ObjectRef) => {
+    await store.getConnection(ref.connectionId);
+    return { receipts: await importReceipts.list(ref) };
+  }));
+
   server.handle(
     rpc.startImport,
     guard(async ({ ref, source, options, confirmed }: RpcInput<typeof rpc.startImport>) => {
@@ -600,11 +607,34 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
         if (value === "" && options.emptyIsNull) return null;
         return infer ? inferValue(value) : value;
       };
-      const job = jobs.start("import", null, async ({ signal, setRows }): Promise<JobOutcome> => {
+      const job = jobs.start("import", null, async ({ id, startedAt, signal, setRows, setImportReceipt, setImportReceiptWarning }): Promise<JobOutcome> => {
         let done = 0;
+        let adapterEntered = false;
+        let receipt = newImportReceipt(id, ref, startedAt);
+        const retain = async () => {
+          setImportReceipt(receipt);
+          try {
+            await importReceipts.save(receipt);
+          } catch {
+            const warning = "Import receipt could not be saved. Check local data-folder permissions and disk space; keep this outcome before closing.";
+            setImportReceiptWarning(warning);
+            console.error(`Datawise: import receipt ${id} could not be saved; check data-folder permissions and disk space. The database outcome is unchanged.`);
+          }
+        };
+        setImportReceipt(receipt);
         try {
-          await pool.use(ref.connectionId, (adapter) =>
-            adapter.importInto(ref, targets, async (insert) => {
+          await importReceipts.save(receipt);
+        } catch (error) {
+          receipt = { ...receipt, finishedAt: new Date().toISOString(), outcome: "notstarted", committedRows: 0 };
+          setImportReceipt(receipt);
+          setImportReceiptWarning("The pending receipt could not be saved. No database work was started. Check receipt storage before trying again.");
+          throw error;
+        }
+        try {
+          if (signal.aborted) throw new PlanRefused("Cancelled before import started.");
+          await pool.use(ref.connectionId, (adapter) => {
+            adapterEntered = true;
+            return adapter.importInto(ref, targets, async (insert) => {
               let batch: unknown[][] = [];
               for await (const record of readRecords(resolved, options.format)) {
                 if (signal.aborted) throw new Error("Cancelled.");
@@ -621,13 +651,19 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
                 done += batch.length;
                 setRows(done);
               }
-            }, signal),
-          );
+            }, signal);
+          });
         } catch (error) {
+          const outcome = error instanceof CommitUnknown ? "unknown" : error instanceof ImportRolledBack ? "rolledback" : !adapterEntered || error instanceof PlanRefused ? "notstarted" : !ENGINES[connection.engine].transactionalImport && done > 0 ? "partial" : "unknown";
+          receipt = { ...receipt, finishedAt: new Date().toISOString(), outcome, progressRows: done, committedRows: outcome === "rolledback" || outcome === "notstarted" ? 0 : null };
+          await retain();
           if (error instanceof CommitUnknown || error instanceof ImportRolledBack) throw error;
-          if (ENGINES[connection.engine].transactionalImport) throw new CommitUnknown(`${errorMessage(error)} The import outcome was not confirmed. Check the database before importing again.`);
-          throw new Error(`${errorMessage(error)} ${done} rows were already written and stay in place.`);
+          if (outcome === "notstarted") throw error;
+          if (outcome === "unknown") throw new CommitUnknown(`${errorMessage(error)} The import outcome was not confirmed. Check the database before importing again.`);
+          throw new Error(`${errorMessage(error)} At least ${done} rows were acknowledged before failure; the final committed count is unknown. Check the database before importing again.`);
         }
+        receipt = { ...receipt, finishedAt: new Date().toISOString(), outcome: "completed", progressRows: done, committedRows: done };
+        await retain();
         return { completed: true, message: `Imported ${done} rows.` };
       });
       return { status: "started" as const, job };
@@ -755,7 +791,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
     removeAgentHook();
     jobs.cancelAll();
     try {
-      const settled = await Promise.allSettled([activity.close(), views.close(), workspace.close(), ...historyTrims, pool.closeAll()]);
+      const settled = await Promise.allSettled([importReceipts.close(), activity.close(), views.close(), workspace.close(), ...historyTrims, pool.closeAll()]);
       const errors = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
       if (errors.length > 0) throw new AggregateError(errors, "Datawise cleanup failed.");
     } finally {

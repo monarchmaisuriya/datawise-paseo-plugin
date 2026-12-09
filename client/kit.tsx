@@ -77,6 +77,7 @@ export function useApi() {
     deleteSaved: useRpc(rpc.deleteSaved),
     importPreview: useRpc(rpc.importPreview),
     startImport: useRpc(rpc.startImport),
+    listImportReceipts: useRpc(rpc.listImportReceipts),
     startExport: useRpc(rpc.startExport),
     defaultExportPath: useRpc(rpc.defaultExportPath),
     exportText: useRpc(rpc.exportText),

@@ -6,7 +6,7 @@ Requires Paseo 0.20.2 or later. The workspace command “Open Datawise beside ch
 
 A database client for [Paseo](https://paseo.sh): browse, query, edit, import and export data from PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elasticsearch, Cassandra, DynamoDB and Neo4j. See [OVERVIEW.md](OVERVIEW.md) for what it does and its limits.
 
-Current release: **v0.8.2**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
+Current release: **v0.9.0**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
 
 Requires Paseo 0.20.2 or later, and `npm` on the daemon machine's `PATH`.
 
@@ -17,7 +17,7 @@ Requires Paseo 0.20.2 or later, and `npm` on the daemon machine's `PATH`.
 ## Install
 
 ```bash
-paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.8.2
+paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.9.0
 ```
 
 To move to a later release, pick a tag from the [releases page](https://github.com/monarchmaisuriya/datawise/releases) and put it in place of `<tag>`:
@@ -34,6 +34,14 @@ paseo plugin install /path/to/datawise
 ```
 
 Saved connections live in Paseo's `plugin-data/datawise` folder, so they stay in place across updates and reinstalls.
+
+### Import outcomes
+
+The import modal shows **Recent imports for this target**, scoped to the connection, database, schema and object. Receipts retain only bounded target identity, times, outcome and safe counts in the private local `import-receipts.json` file. They never retain source rows, source paths, mapping values, query text, driver errors or credentials. Existing jobs without receipts remain readable.
+
+A pending receipt must be durably saved before an import can reach the database. Completed and confirmed rolled-back imports report their known committed counts. Progress is not a committed count: partial imports give only a lower bound, and unknown outcomes require checking the target database before importing again. Interrupted pending receipts remain unknown across plugin restarts. Imports are never replayed automatically.
+
+The versioned receipt file retains up to 100 records, evicting only settled known outcomes. If unfinished or unknown outcomes fill the file, new imports are refused rather than losing that evidence. Invalid, oversized or unsupported-version files are left intact and reported. A failure to save a final receipt never changes the actual database result: the current job shows its known outcome and a storage warning, while the previously saved pending record remains unknown after restart. Check data-folder permissions and disk space before another import. Receipts use saved connection identity, not a historical server-address snapshot; connection settings may have changed.
 
 ## Agent tools
 

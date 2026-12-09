@@ -5,6 +5,7 @@ import type { ConnectionView, ExportFormat, ExportSource, ImportFormat, JobView,
 import { ENGINES } from "../shared/engines";
 import { Btn, cellText, errorText, Field, Message, Modal, Segmented, Select, useApi, useGuardedRun, useUi, waitForJob } from "./kit";
 import { usePreferences } from "./preferences";
+import { ImportReceiptMessage, RecentImportReceipts } from "./import-receipts";
 
 const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "csv", label: "CSV" },
@@ -192,14 +193,17 @@ export function ImportModal({ connection, refObject, columns, onClose, onDone }:
             {format === "csv" || format === "tsv" ? (
               <Segmented label="Empty cells" value={emptyIsNull ? "null" : "text"} options={[{ label: "Empty cell is NULL", value: "null" }, { label: "Empty cell is empty text", value: "text" }]} onChange={(next) => setEmptyIsNull(next === "null")} />
             ) : null}
-            <Text style={ui.muted}>{info.transactionalImport ? "All or nothing: if a row fails, no rows are kept." : `${info.label} has no multi-row transaction here: if a row fails, rows before it stay.`}</Text>
+            <Text style={ui.muted}>{info.transactionalImport ? "Uses a transaction where the target supports it. Only a confirmed rollback proves no rows were kept; an interrupted commit can remain unknown." : `${info.label} has no multi-row transaction here: a failed batch can leave some rows written. Check the receipt before importing again.`}</Text>
           </View>
         ) : null}
-        {job?.status === "running" ? <Message kind="note" text={`${job.rows} rows so far…`} /> : null}
+        {job?.status === "running" ? <Message kind="note" text={`${job.rows} rows reported as progress; committed count is not yet confirmed.`} /> : null}
+        {job?.importReceipt && job.status !== "running" ? <ImportReceiptMessage receipt={job.importReceipt} /> : null}
+        {job?.importReceiptWarning ? <Message kind="warning" text={job.importReceiptWarning} /> : null}
         {job?.status === "done" ? <Message kind="success" text={job.message ?? "Done."} /> : null}
         {job?.status === "failed" ? <Message kind="error" text={job.error ?? "Failed."} /> : null}
-        {job?.status === "cancelled" ? <Message kind="warning" text={info.transactionalImport ? "Stopped. No rows were kept." : `Stopped after ${job.rows} rows, which stay.`} /> : null}
+        {job?.status === "cancelled" && !job.importReceipt ? <Message kind="warning" text="Stopped waiting for this older import. Its committed count is not recorded; check the database before importing again." /> : null}
         {error ? <Message kind="error" text={error} /> : null}
+        <RecentImportReceipts refObject={refObject} revision={`${job?.id ?? ""}:${job?.status ?? ""}`} />
         <View style={[ui.row, { justifyContent: "flex-end" }]}>
           {running && job ? <Btn label="Stop" kind="danger" onPress={() => void api.cancelJob({ id: job.id })} /> : null}
           <Btn label="Close" onPress={onClose} />

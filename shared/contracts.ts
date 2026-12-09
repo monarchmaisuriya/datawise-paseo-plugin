@@ -409,6 +409,18 @@ export type ExportSource = z.infer<typeof exportSource>;
 // Every statement, write, count, import and export runs as a job the client polls, because Paseo gives
 // up on an RPC after 30 seconds while the work would carry on. A failed job may still have results: the
 // statements that ran before the one that failed.
+export const importReceipt = z.object({
+  id: z.string().max(128),
+  targetKey: z.string().max(64),
+  target: z.object({ connectionId: z.string().max(128), database: z.string().max(256).optional(), schema: z.string().max(256).optional(), name: z.string().max(256) }),
+  startedAt: z.string().max(40),
+  finishedAt: z.string().max(40).nullable(),
+  outcome: z.enum(["completed", "rolledback", "partial", "unknown", "notstarted"]),
+  progressRows: z.number().int().nonnegative(),
+  committedRows: z.number().int().nonnegative().nullable(),
+});
+export type ImportReceipt = z.infer<typeof importReceipt>;
+
 export const jobView = z.object({
   id: z.string(),
   kind: z.enum(["query", "write", "count", "import", "export", "text"]),
@@ -423,6 +435,8 @@ export const jobView = z.object({
   text: z.string().nullable(),
   truncated: z.boolean(),
   error: z.string().nullable(),
+  importReceipt: importReceipt.optional(),
+  importReceiptWarning: z.string().optional(),
 });
 export type JobView = z.infer<typeof jobView>;
 
@@ -516,6 +530,7 @@ export const rpc = {
     input: z.object({ ref: objectRef, source: importSource, options: importOptions, confirmed: z.boolean().default(false) }),
     output: startResult,
   }),
+  listImportReceipts: defineRpc({ name: "import.receipts", input: objectRef, output: z.object({ receipts: z.array(importReceipt) }) }),
   startExport: defineRpc({
     name: "export.start",
     input: z.object({ source: exportSource, format: exportFormat, path: z.string().min(1) }),
