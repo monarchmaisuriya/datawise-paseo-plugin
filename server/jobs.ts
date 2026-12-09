@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { JobView, QueryResult } from "../shared/contracts";
+import type { ImportReceipt, JobView, QueryResult } from "../shared/contracts";
 import { errorMessage } from "./errors";
 import { CommitUnknown, PartialRunError } from "./adapters/sql-base";
 
@@ -31,7 +31,7 @@ interface Job {
 export class Jobs {
   private readonly jobs = new Map<string, Job>();
 
-  start(kind: JobView["kind"], path: string | null, work: (job: { signal: AbortSignal; setRows(rows: number): void; setPath(path: string): void }) => Promise<JobOutcome>): JobView {
+  start(kind: JobView["kind"], path: string | null, work: (job: { id: string; startedAt: string; signal: AbortSignal; setRows(rows: number): void; setPath(path: string): void; setImportReceipt(receipt: ImportReceipt): void; setImportReceiptWarning(warning: string): void }) => Promise<JobOutcome>): JobView {
     this.forgetOld();
     const job: Job = {
       controller: new AbortController(),
@@ -43,6 +43,10 @@ export class Jobs {
     job.finished = Promise.resolve()
       .then(() =>
         work({
+          id: job.view.id,
+          startedAt: job.view.startedAt,
+          setImportReceipt: (receipt) => { job.view.importReceipt = receipt; },
+          setImportReceiptWarning: (warning) => { job.view.importReceiptWarning = warning; },
           signal: job.controller.signal,
           setRows: (rows) => {
             job.view.rows = rows;

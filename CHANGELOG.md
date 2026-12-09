@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Retain structured import outcome receipts across restarts, with confirmed completion, rollback, partial progress and unknown outcomes kept distinct.
+- Persist pending metadata before database admission; failed receipt admission starts no database work. A terminal receipt-storage failure does not rewrite a confirmed database result.
+- Show recent target-scoped receipts in the import workflow. Store only bounded private outcome metadata, never imported rows, source paths, queries, credentials or driver errors. Unknown and unfinished receipts are protected from retention eviction.
+
 ## 0.8.2
 
 - Require Paseo 0.20.2 or later on the daemon and app, pin the development SDK to 0.20.2, and align Zod with the SDK's 4.4.3 peer requirement. No stored-data or feature behavior changes.

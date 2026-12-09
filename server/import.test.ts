@@ -8,6 +8,7 @@ import { CommitUnknown, PlanRefused, SqlAdapter, type SqlDriver, type SqlSession
 import { Jobs } from "./jobs";
 import { contributeServer } from "./plugin";
 import { setDriverRoot } from "./drivers";
+import { ImportReceipts } from "./import-receipts";
 
 setDriverRoot(join(__dirname, ".."));
 
@@ -116,7 +117,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function importServer(adapter: SqlAdapter, engine: "sqlite" | "clickhouse" = "sqlite") {
+function importServer(adapter: SqlAdapter, engine: "sqlite" | "clickhouse" | "neo4j" = "sqlite") {
   const folder = mkdtempSync(join(tmpdir(), "datawise-import-"));
   const handlers = new Map<string, (input: never) => Promise<unknown>>();
   const inputs = new Map<string, { parse(value: unknown): unknown }>();
@@ -137,6 +138,7 @@ function importServer(adapter: SqlAdapter, engine: "sqlite" | "clickhouse" = "sq
   const call = (name: string, input: unknown) => handlers.get(name)!(inputs.get(name)!.parse(input) as never);
   return {
     call,
+    folder,
     cancel: () => (start.mock.contexts[0] as Jobs).cancel(start.mock.results[0]!.value.id),
     run: async () => {
       const saved = await call(rpc.saveConnection.name, { name: "Test", engine, file: join(folder, "unused.db"), host: "127.0.0.1", safety: "open" }) as { id: string };
@@ -165,7 +167,8 @@ describe("import job reporting", () => {
       return cursor;
     };
     const job = await server.run();
-    expect(job).toMatchObject({ status: "cancelled", rows: 1, error: "Cancelled. 1 rows were already written and stay in place." });
+    expect(job).toMatchObject({ status: "cancelled", rows: 1, error: "Cancelled. At least 1 rows were acknowledged before failure; the final committed count is unknown. Check the database before importing again." });
+    expect(job.importReceipt).toMatchObject({ outcome: "partial", progressRows: 1, committedRows: null });
     expect(blocker).not.toHaveBeenCalled();
     expect(state.kept).toBe(1);
     expect(state.committed).toBe(false);
@@ -182,6 +185,7 @@ describe("import job reporting", () => {
     const server = importServer(adapter);
     const job = await server.run();
     expect(job.status).toBe("failed");
+    expect(job.importReceipt).toMatchObject({ outcome: "unknown", progressRows: 1, committedRows: null });
     expect(job.error).toContain("may or may not have landed");
     expect(job.error).not.toContain("No rows were kept.");
     expect(state.kept).toBe(1);
@@ -197,6 +201,7 @@ describe("import job reporting", () => {
     };
     const job = await server.run();
     expect(job).toMatchObject({ status: "done", rows: 1, message: "Imported 1 rows.", error: null });
+    expect(job.importReceipt).toMatchObject({ outcome: "completed", progressRows: 1, committedRows: 1 });
     expect(state.kept).toBe(1);
     expect(state.rolledBack).toBe(false);
   });
@@ -212,6 +217,7 @@ describe("import job reporting", () => {
     };
     const job = await server.run();
     expect(job).toMatchObject({ status: "cancelled", error: "Cancelled. No rows were kept." });
+    expect(job.importReceipt).toMatchObject({ outcome: "rolledback", progressRows: 1, committedRows: 0 });
     expect(state).toEqual({ pending: 0, kept: 0, committed: false, rolledBack: true, closed: true });
   });
 
@@ -245,5 +251,73 @@ describe("import job reporting", () => {
     expect(job.status).toBe("failed");
     expect(job.error).toContain("did not confirm the rollback");
     expect(job.error).not.toContain("No rows were kept.");
+  });
+
+  it("does not admit database work when the pending receipt cannot persist", async () => {
+    const { adapter, state } = importSession();
+    vi.spyOn(ImportReceipts.prototype, "save").mockRejectedValue(new Error("Receipt disk full."));
+    const job = await importServer(adapter).run();
+    expect(job).toMatchObject({ status: "failed", importReceipt: { outcome: "notstarted", committedRows: 0 }, importReceiptWarning: expect.stringContaining("No database work was started") });
+    expect(state).toEqual({ pending: 0, kept: 0, committed: false, rolledBack: false, closed: false });
+  });
+
+  it("keeps confirmed commit success when the terminal receipt cannot persist", async () => {
+    const { adapter, state } = importSession();
+    const save = ImportReceipts.prototype.save;
+    vi.spyOn(ImportReceipts.prototype, "save").mockImplementation(function (this: ImportReceipts, receipt) {
+      return receipt.finishedAt === null ? save.call(this, receipt) : Promise.reject(new Error("Receipt disk full."));
+    });
+    const server = importServer(adapter);
+    const job = await server.run();
+    expect(job).toMatchObject({ status: "done", error: null, importReceipt: { outcome: "completed", committedRows: 1 }, importReceiptWarning: expect.stringContaining("could not be saved") });
+    expect(state.kept).toBe(1);
+    expect(await new ImportReceipts(async () => server.folder).list(job.importReceipt!.target)).toMatchObject([{ outcome: "unknown", committedRows: null, finishedAt: null }]);
+  });
+
+  it("reports first-batch nontransactional acknowledgement failure as unknown even with zero progress", async () => {
+    const { adapter, driver, session, state } = importSession();
+    driver.transactional = false;
+    session.open = async () => {
+      state.kept = 1;
+      throw new Error("First batch disconnected after write.");
+    };
+    const job = await importServer(adapter, "clickhouse").run();
+    expect(job).toMatchObject({ status: "failed", rows: 0, importReceipt: { outcome: "unknown", progressRows: 0, committedRows: null } });
+    expect(state.kept).toBe(1);
+  });
+
+  it("lists retained receipts through the target-scoped RPC without exposing another connection", async () => {
+    const { adapter } = importSession();
+    const server = importServer(adapter);
+    const job = await server.run();
+    expect(await server.call(rpc.listImportReceipts.name, job.importReceipt!.target)).toMatchObject({ receipts: [{ id: job.id, outcome: "completed", committedRows: 1 }] });
+    expect(await server.call(rpc.listImportReceipts.name, { ...job.importReceipt!.target, name: "other" })).toEqual({ receipts: [] });
+    await expect(server.call(rpc.listImportReceipts.name, { connectionId: "outsider", name: "items" })).rejects.toThrow();
+  });
+
+  it("keeps first-batch unknown failure failed even if cancellation arrives", async () => {
+    const { adapter, driver, session } = importSession();
+    driver.transactional = false;
+    const server = importServer(adapter, "clickhouse");
+    session.open = async () => {
+      server.cancel();
+      throw new Error("Write acknowledgement lost.");
+    };
+    const job = await server.run();
+    expect(job).toMatchObject({ status: "failed", importReceipt: { outcome: "unknown", progressRows: 0, committedRows: null } });
+  });
+
+  it("records a proven pre-write target refusal as not started", async () => {
+    const { adapter, driver } = importSession();
+    driver.rules.batchBlocker = () => "Target cannot undo writes.";
+    const job = await importServer(adapter).run();
+    expect(job).toMatchObject({ status: "failed", importReceipt: { outcome: "notstarted", progressRows: 0, committedRows: 0 } });
+  });
+
+  it("keeps an untyped Neo4j rejection unknown rather than guessing rollback", async () => {
+    const { adapter, driver } = importSession();
+    driver.describe = async () => { throw new Error("Untyped transaction rejection."); };
+    const job = await importServer(adapter, "neo4j").run();
+    expect(job).toMatchObject({ status: "failed", importReceipt: { outcome: "unknown", progressRows: 0, committedRows: null } });
   });
 });

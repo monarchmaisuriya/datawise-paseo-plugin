@@ -88,5 +88,6 @@ export const NEVER_FOR_AGENTS: Record<string, string> = {
   "sqlite.inspect": "it reads a file on the daemon machine",
   "jobs.status": "no agent tool starts a job it would follow",
   "jobs.cancel": "no agent tool starts a job it would cancel",
+  "import.receipts": "retained import outcomes are the person's private recovery record",
   "export.default-path": "the export tool resolves the folder itself",
 };
