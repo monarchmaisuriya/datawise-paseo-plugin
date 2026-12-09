@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setDriverRoot } from "./drivers";
 import { contributeServer } from "./plugin";
+import { SideFile } from "./side-file";
 
 // Drivers load from this checkout's node_modules, as the conformance script does; there is no Paseo to ask.
 setDriverRoot(join(__dirname, ".."));
@@ -55,10 +56,36 @@ function start() {
     return tool.execute(tool.input.parse(input), { agent });
   };
   const open = (input: unknown, agent?: Record<string, unknown>) => use("datawise_open", input, agent);
-  return { call, use, open, window, pushed, folder };
+  return { call, use, open, window, pushed, folder, cleanup };
 }
 
 const local = { engine: "sqlite", file: "/tmp/datawise-open-test.db", safety: "confirm" };
+
+describe("persistence teardown", () => {
+  it("waits for an accepted activity update still loading when cleanup starts", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = SideFile.prototype.read;
+    const delayed = vi.spyOn(SideFile.prototype, "read").mockImplementation(async function (this: SideFile<unknown>) {
+      await gate;
+      return read.call(this);
+    });
+    const { use, folder, cleanup } = start();
+    try {
+      await use("datawise_propose_connection", { name: "Dev", engine: "sqlite" });
+      let stopped = false;
+      const stopping = cleanup().then(() => { stopped = true; });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(stopped).toBe(false);
+      release();
+      await stopping;
+      expect(JSON.parse(readFileSync(join(folder, "agent-activity.json"), "utf8")).events).toHaveLength(1);
+    } finally {
+      release();
+      delayed.mockRestore();
+    }
+  });
+});
 
 describe("open-tab", () => {
   it("refuses an agent outside a workspace", async () => {

@@ -8,6 +8,8 @@ import type { ZodType } from "zod";
 export class SideFile<T> {
   private loading: Promise<T> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
+  private closed = false;
+  private readonly pending = new Set<Promise<void>>();
 
   constructor(
     private readonly findFolder: () => Promise<string>,
@@ -44,7 +46,15 @@ export class SideFile<T> {
   }
 
   // Writes one at a time, replacing the file in one step, so a crash leaves the old file whole.
-  async update(change: (state: T) => void): Promise<void> {
+  update(change: (state: T) => void): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("This data file is closed."));
+    const operation = this.apply(change);
+    this.pending.add(operation);
+    void operation.then(() => this.pending.delete(operation), () => this.pending.delete(operation));
+    return operation;
+  }
+
+  private async apply(change: (state: T) => void): Promise<void> {
     const state = await this.read();
     change(state);
     const write = this.writes.then(async () => {
@@ -58,5 +68,12 @@ export class SideFile<T> {
     });
     this.writes = write.catch(() => undefined);
     return write;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    const settled = await Promise.allSettled([...this.pending]);
+    const errors = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+    if (errors.length > 0) throw new AggregateError(errors, "Data file writes failed during shutdown.");
   }
 }

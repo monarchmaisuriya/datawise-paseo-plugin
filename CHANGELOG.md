@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+- Keep a confirmed import successful when Stop races its completed commit, rather than claiming the rows were rolled back.
+- Check cancellation before transactional import commit and distinguish confirmed rollback from unconfirmed commit or rollback.
+- Preserve uncertain outcomes as failed even after cancellation, with guidance to check the database before importing again.
+- Check the target table's rollback capability before opening a transactional import session.
+- Drain accepted local persistence writes during plugin cleanup instead of leaving queued activity or view updates behind.
+
 ## 0.8.0
 
 - Add “Open Datawise beside chat” to workspace commands. It reveals and arranges the browser tab without running queries or changing connection approvals.

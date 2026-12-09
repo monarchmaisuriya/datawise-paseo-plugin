@@ -12,7 +12,7 @@ import { agentRowLevel } from "../shared/agent-access";
 import { type AgentRequest, AgentRequests } from "./agent-requests";
 import { HandlerRegistry, recordingHandlers } from "./agent-actions";
 import { type ActivityLog, agentTarget, createAgentTools, type OpenInTab, PROPOSED_RUN_MS } from "./agent-tool";
-import { CommitUnknown, PartialRunError } from "./adapters/sql-base";
+import { CommitUnknown, ImportRolledBack, PartialRunError } from "./adapters/sql-base";
 import { CELL_LIMIT } from "./cells";
 import { dataFolder } from "./paseo-home";
 import { errorMessage, guard } from "./errors";
@@ -91,13 +91,18 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   const store = new Store(findFolder);
   const pool = new Pool(store);
   const jobs = new Jobs();
+  let stopping = false;
+  const historyTrims = new Set<Promise<void>>();
   const views = new SideFile(findFolder, "views.json", z.object({ views: z.record(z.string(), savedView) }), () => ({ views: {} }));
   const workspace = new SideFile(findFolder, "workspace.json", z.object({ places: z.record(z.string(), savedPlace), tabs: z.record(z.string(), queryTabs) }), () => ({ places: {}, tabs: {} }));
   const preferences = new PreferencesReader(server.registerSettings(preferencesDocument) as never, (values) => {
+    if (stopping) return;
     pool.setIdleCloseMinutes(values.idleCloseMinutes);
-    void store.trimHistory(values.historyLength).catch((error: unknown) => onStray(error));
+    const trim = store.trimHistory(values.historyLength).catch((error: unknown) => onStray(error));
+    historyTrims.add(trim);
+    void trim.then(() => historyTrims.delete(trim));
   });
-  void preferences.get().then((values) => pool.setIdleCloseMinutes(values.idleCloseMinutes));
+  void preferences.get().then((values) => { if (!stopping) pool.setIdleCloseMinutes(values.idleCloseMinutes); });
 
   // A save still on its way when a connection is deleted must not bring back what the delete removed.
   const connectionExists = async (id: string) => (await store.listConnections()).some((item) => item.id === id);
@@ -105,6 +110,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   // A record of what agents did, with no values, because reads run without asking.
   const activity = new SideFile(findFolder, "agent-activity.json", z.object({ events: z.array(agentActivityEvent) }), () => ({ events: [] }));
   const record = (event: Omit<AgentActivityEvent, "at">) => {
+    if (stopping) return;
     void activity
       .update((state) => {
         state.events.unshift({ ...event, agentTitle: event.agentTitle?.slice(0, 120) ?? null, at: new Date().toISOString() });
@@ -615,14 +621,14 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
                 done += batch.length;
                 setRows(done);
               }
-            }),
+            }, signal),
           );
         } catch (error) {
-          // With a transaction nothing landed. Without one, say how much did, so nothing is imported twice.
-          const landed = ENGINES[connection.engine].transactionalImport ? "No rows were kept." : `${done} rows were already written and stay in place.`;
-          throw new Error(`${errorMessage(error)} ${landed}`);
+          if (error instanceof CommitUnknown || error instanceof ImportRolledBack) throw error;
+          if (ENGINES[connection.engine].transactionalImport) throw new CommitUnknown(`${errorMessage(error)} The import outcome was not confirmed. Check the database before importing again.`);
+          throw new Error(`${errorMessage(error)} ${done} rows were already written and stay in place.`);
         }
-        return { message: `Imported ${done} rows.` };
+        return { completed: true, message: `Imported ${done} rows.` };
       });
       return { status: "started" as const, job };
     }),
@@ -744,11 +750,17 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   );
 
   return async () => {
-    process.off("uncaughtException", onStray);
-    process.off("unhandledRejection", onStray);
+    stopping = true;
     preferences.close();
     removeAgentHook();
     jobs.cancelAll();
-    await pool.closeAll();
+    try {
+      const settled = await Promise.allSettled([activity.close(), views.close(), workspace.close(), ...historyTrims, pool.closeAll()]);
+      const errors = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+      if (errors.length > 0) throw new AggregateError(errors, "Datawise cleanup failed.");
+    } finally {
+      process.off("uncaughtException", onStray);
+      process.off("unhandledRejection", onStray);
+    }
   };
 }
