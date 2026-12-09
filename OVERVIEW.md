@@ -15,6 +15,7 @@ PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elast
 - **Agents, only if you choose:** attach a table's structure to a prompt, and open a connection to agents at one of three levels: names and types, reading rows and running read queries, or proposing changes you approve in Datawise. Any agent can ask Datawise to open a connection, table or query in a workspace tab.
 - **Preferences:** defaults for page size, query limits, density, text size, value preview length, how NULL, numbers and binary values are shown, history, drafts, export, idle close, and whether to read again when you return to Paseo. The screen returns to where you left it.
 - **Import:** CSV, TSV, JSON and NDJSON, pasted or from a file on the daemon machine, with column mapping.
+- **Import outcomes:** Stop checks cancellation before a transactional commit. A confirmed commit stays successful even if Stop arrives late. Unconfirmed commit or rollback stays explicitly uncertain; check the database before retrying it.
 - **Export:** CSV, TSV, JSON, NDJSON and SQL inserts, to a file on the daemon machine or the clipboard. An existing file is never replaced.
 
 ## Protecting data

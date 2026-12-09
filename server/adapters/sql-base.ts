@@ -12,6 +12,8 @@ export class PlanRefused extends Error {}
 // The database did not confirm a commit, so the write may or may not have landed. Never "it failed".
 export class CommitUnknown extends Error {}
 
+export class ImportRolledBack extends Error {}
+
 async function commitOrUnknown(session: SqlSession): Promise<void> {
   try {
     await session.commit();
@@ -608,9 +610,13 @@ export class SqlAdapter implements Adapter {
     }
   }
 
-  async importInto(ref: ObjectRef, columns: string[], produce: (insert: (rows: unknown[][]) => Promise<void>) => Promise<void>): Promise<void> {
+  async importInto(ref: ObjectRef, columns: string[], produce: (insert: (rows: unknown[][]) => Promise<void>) => Promise<void>, signal?: AbortSignal): Promise<void> {
     const details = await this.describe(ref);
     this.checkColumns(details, columns);
+    if (this.driver.transactional) {
+      const blocker = this.rules.batchBlocker?.(details);
+      if (blocker) throw new PlanRefused(blocker);
+    }
     const known = columns.map((name) => details.columns.find((column) => column.name === name));
     const table = this.rules.table(ref);
     const names = columns.map((name) => this.rules.quote(name)).join(", ");
@@ -620,6 +626,7 @@ export class SqlAdapter implements Adapter {
       const perStatement = Math.max(1, this.rules.maxInsertRows?.(columns.length) ?? 1);
       await produce(async (rows) => {
         for (let start = 0; start < rows.length; start += perStatement) {
+          if (signal?.aborted) throw new Error("Cancelled.");
           const params: unknown[] = [];
           const tuples = rows.slice(start, start + perStatement).map((row) => {
             const parts = row.map((value, index) => {
@@ -634,9 +641,18 @@ export class SqlAdapter implements Adapter {
           await cursor.close();
         }
       });
-      if (this.driver.transactional) await session.commit();
+      if (signal?.aborted) throw new Error("Cancelled.");
+      if (this.driver.transactional) await commitOrUnknown(session);
     } catch (error) {
-      if (this.driver.transactional) await session.rollback().catch(() => undefined);
+      if (error instanceof CommitUnknown) throw error;
+      if (this.driver.transactional) {
+        try {
+          await session.rollback();
+        } catch (rollbackError) {
+          throw new CommitUnknown(`${errorMessage(error)} The database did not confirm the rollback, so rows may have been kept. Check the database before importing again: ${errorMessage(rollbackError)}`);
+        }
+        throw new ImportRolledBack(`${errorMessage(error)} No rows were kept.`);
+      }
       throw error;
     } finally {
       await session.close().catch(() => undefined);

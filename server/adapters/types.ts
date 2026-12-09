@@ -61,8 +61,8 @@ export interface Adapter {
   run(statements: ParsedStatement[], context: RunContext): Promise<QueryResult[]>;
   // Calls onBatch until the source is exhausted, the signal aborts, or onBatch returns false.
   stream(source: StreamSource, signal: AbortSignal, onBatch: (batch: StreamBatch) => Promise<boolean>): Promise<void>;
-  // Runs inserts inside one unit of work where the engine has one: if the callback throws, none land.
-  importInto(ref: ObjectRef, columns: string[], produce: (insert: (rows: unknown[][]) => Promise<void>) => Promise<void>): Promise<void>;
+  // Runs inserts inside one unit of work where supported. Only a confirmed rollback proves none land.
+  importInto(ref: ObjectRef, columns: string[], produce: (insert: (rows: unknown[][]) => Promise<void>) => Promise<void>, signal?: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
 

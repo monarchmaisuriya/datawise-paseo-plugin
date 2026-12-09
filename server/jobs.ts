@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { JobView, QueryResult } from "../shared/contracts";
 import { errorMessage } from "./errors";
-import { PartialRunError } from "./adapters/sql-base";
+import { CommitUnknown, PartialRunError } from "./adapters/sql-base";
 
 // A finished job is kept long enough for a client to come back for it, then forgotten. Rows are in memory.
 const KEEP_FINISHED_MS = 10 * 60 * 1000;
 const MAX_JOBS = 200;
 
 export interface JobOutcome {
+  // The owner has confirmed completion; a late cancellation cannot undo it.
+  completed?: boolean;
   results?: QueryResult[];
   affected?: number;
   count?: number;
@@ -51,7 +53,7 @@ export class Jobs {
         }),
       )
       .then((outcome) => {
-        job.view.status = job.controller.signal.aborted ? "cancelled" : "done";
+        job.view.status = job.controller.signal.aborted && !outcome.completed ? "cancelled" : "done";
         job.view.results = outcome.results ?? null;
         job.view.affected = outcome.affected ?? null;
         job.view.count = outcome.count ?? null;
@@ -60,7 +62,7 @@ export class Jobs {
         job.view.message = outcome.message ?? null;
       })
       .catch((error: unknown) => {
-        job.view.status = job.controller.signal.aborted ? "cancelled" : "failed";
+        job.view.status = job.controller.signal.aborted && !(error instanceof CommitUnknown) ? "cancelled" : "failed";
         job.view.error = errorMessage(error);
         if (error instanceof PartialRunError) job.view.results = error.results;
       })
