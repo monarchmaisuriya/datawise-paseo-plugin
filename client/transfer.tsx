@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import type { ConnectionView, ExportFormat, ExportSource, ImportFormat, JobView, ObjectRef } from "../shared/contracts";
 import { ENGINES } from "../shared/engines";
-import { Btn, cellText, errorText, Field, Message, Modal, Segmented, Select, useApi, useGuardedRun, useUi, waitForJob } from "./kit";
+import { Btn, cellText, errorText, Field, Message, Modal, Segmented, Select, useApi, useGuardedRun, useUi, useUnmountSignal, waitForJob } from "./kit";
 import { usePreferences } from "./preferences";
 import { ImportReceiptMessage, RecentImportReceipts } from "./import-receipts";
 
@@ -19,6 +19,7 @@ export function ExportModal({ connection, source, name, onClose }: { connection:
   const ui = useUi();
   const api = useApi();
   const toast = useToast();
+  const unmounted = useUnmountSignal();
   const info = ENGINES[connection.engine];
   const preferences = usePreferences();
   // SQL inserts need a table, so that choice falls back on a database without them.
@@ -43,14 +44,15 @@ export function ExportModal({ connection, source, name, onClose }: { connection:
 
   const run = async (start: () => Promise<JobView>, after?: (done: JobView) => Promise<void>) => {
     setError(null);
+    const signal = unmounted();
     try {
       const started = await start();
       setJob(started);
-      const done = await waitForJob(api, started, setJob);
+      const done = await waitForJob(api, started, setJob, signal);
       setJob(done);
       if (done.status === "done") await after?.(done);
     } catch (failure) {
-      setError(errorText(failure));
+      if (!signal.aborted) setError(errorText(failure));
     }
   };
 

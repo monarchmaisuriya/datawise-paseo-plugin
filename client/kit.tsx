@@ -1,12 +1,13 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { FlatList, Icon, Modal as HostModal, type ModalContentProps, type ModalProps, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { answered, asked, closedConfirm, type ConfirmQuestion, type ConfirmState } from "./confirm-state";
 import { PendingContext } from "./pending";
 import { PreferencesContext } from "./preferences";
 import { BYTES_TAG, bytesSize, type ConnectionColor, type JobView, rpc, type StartResult } from "../shared/contracts";
+import { waitForJob } from "./wait-for-job";
 
 export type Theme = PluginSurfaceProps["theme"];
 export const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "ui-monospace, Menlo, Consolas, monospace" });
@@ -102,25 +103,18 @@ export function useApi() {
 }
 export type Api = ReturnType<typeof useApi>;
 
-// Polls until the job ends. The daemon limits a single RPC to 30 seconds, so long work is never awaited
-// directly. A lost poll is retried a few times, because a reconnect must not look like a failed write.
-export async function waitForJob(api: Api, job: JobView, onUpdate?: (job: JobView) => void): Promise<JobView> {
-  let current = job;
-  let missed = 0;
-  let delay = 150;
-  while (current.status === "running") {
-    await new Promise<void>((resolve) => setTimeout(() => resolve(), delay));
-    delay = Math.min(delay * 1.5, 1000);
-    try {
-      current = await api.jobStatus({ id: job.id });
-      missed = 0;
-      onUpdate?.(current);
-    } catch (error) {
-      missed += 1;
-      if (missed > 5) throw error;
-    }
-  }
-  return current;
+export { waitForJob } from "./wait-for-job";
+
+// The signal aborts when the component that called it unmounts, so its job polling stops with it. Read it when
+// the work starts: each mount gets a new one.
+export function useUnmountSignal(): () => AbortSignal {
+  const controller = useRef(new AbortController());
+  useEffect(() => {
+    const mounted = new AbortController();
+    controller.current = mounted;
+    return () => mounted.abort();
+  }, []);
+  return useCallback(() => controller.current.signal, []);
 }
 
 export function errorText(error: unknown): string {
@@ -453,6 +447,7 @@ export function useConfirm() {
 // Runs an action that may ask first. Returns the finished job, or null if the user said no.
 export function useGuardedRun() {
   const ask = useConfirm();
+  const unmounted = useUnmountSignal();
   return useCallback(
     async (api: Api, start: (confirmed: boolean) => Promise<StartResult>, onUpdate?: (job: JobView) => void, onStart?: (job: JobView) => void): Promise<JobView | null> => {
       let result = await start(false);
@@ -463,8 +458,8 @@ export function useGuardedRun() {
       }
       if (result.status !== "started") return null;
       onStart?.(result.job);
-      return waitForJob(api, result.job, onUpdate);
+      return waitForJob(api, result.job, onUpdate, unmounted());
     },
-    [ask],
+    [ask, unmounted],
   );
 }

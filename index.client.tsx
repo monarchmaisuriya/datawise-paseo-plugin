@@ -1,8 +1,9 @@
-import { type PluginClientContext, type PluginSidebarItemProps, useRpc } from "@getpaseo/plugin/client";
+import { type PluginChatFooterItemProps, type PluginClientContext, type PluginSidebarItemProps, useRpc } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { DatawiseApp } from "./client/app";
+import { waitingForAgent } from "./client/chat-requests";
 import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
 import { receiveAgentOpen } from "./client/agent-open";
@@ -12,12 +13,35 @@ import { rpc, structureAttachment, subscriptions } from "./shared/contracts";
 
 const REOPEN_AFTER_MS = 5000;
 
-function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
+// Slower than inside Datawise, because this runs all the time. A request can otherwise wait unseen.
+// One key for the sidebar and every chat footer, so they share one poll.
+function useRequestsOutsideDatawise() {
   const listRequests = useRpc(rpc.listAgentRequests);
-  // Slower than inside Datawise, because this runs all the time. A request can otherwise wait unseen.
-  const requests = useQuery({ queryKey: ["datawise", "agent-requests", "sidebar"], queryFn: () => listRequests({}), refetchInterval: 15000, retry: false });
+  return useQuery({ queryKey: ["datawise", "agent-requests", "outside"], queryFn: () => listRequests({}), refetchInterval: 15000, retry: false });
+}
+
+function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
+  const requests = useRequestsOutsideDatawise();
   const waiting = (requests.data?.requests ?? []).filter((request) => request.status === "pending").length;
   return <SidebarRow icon="Database" active={currentScreen?.screenId === "main"} onPress={() => openScreen({ screenId: "main" })} trailing={waiting > 0 ? <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600", paddingRight: 8 }}>{waiting}</Text> : undefined} />;
+}
+
+// Shown at the end of a chat whose agent has Datawise requests waiting, so the person sees them where they were asked.
+function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps) {
+  const requests = useRequestsOutsideDatawise();
+  const waiting = waitingForAgent(requests.data?.requests ?? [], agentId);
+  if (waiting === 0) return null;
+  const c = theme.colors;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 8, backgroundColor: c.surface1, paddingHorizontal: 10, paddingVertical: 6 }}>
+      <Text style={{ flex: 1, color: c.statusWarning, fontSize: 12 }}>
+        {waiting} Datawise request{waiting === 1 ? "" : "s"} from this chat waiting. Nothing is written until you approve.
+      </Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Review in Datawise" onPress={() => openScreen({ screenId: "main" })} style={({ pressed }) => ({ borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: pressed ? c.surface2 : "transparent" })}>
+        <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "500" }}>Review</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 export default function contribute(client: PluginClientContext) {
@@ -28,6 +52,8 @@ export default function contribute(client: PluginClientContext) {
   client.addFilePanel({ id: "sql-file", title: "Run in Datawise", icon: "Database", files: { extensions: ["sql"] }, Component: SqlFilePanel });
   client.addFilePanel({ id: "sqlite-file", title: "SQLite in Datawise", icon: "Database", files: { extensions: ["sqlite", "sqlite3", "db"] }, Component: SqliteFilePanel });
   client.addAttachmentSource(structureAttachment);
+  // Paseo 0.20.3 and later; an older app has no chat footer, and the sidebar count still shows the requests.
+  if (client.addChatFooterItem) client.addChatFooterItem({ id: "agent-requests", Component: ChatRequests });
   client.addCommandCenterItem({
     id: "open-datawise-beside",
     title: "Open Datawise beside chat",

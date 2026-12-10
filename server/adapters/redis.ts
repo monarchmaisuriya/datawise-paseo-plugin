@@ -4,7 +4,7 @@ import { loadDriver } from "../drivers";
 import { tlsClientOptions } from "../tls";
 import type { ColumnInfo, Filter, ObjectDetails, ObjectPage, ObjectRef, QueryResult, ReadQuery, RowKey, RowPage, Scope, WriteOp } from "../../shared/contracts";
 import { finishRows, positionsOf } from "../cells";
-import { errorMessage } from "../errors";
+import { errorMessage, logDriverError } from "../errors";
 import { PartialRunError, STREAM_BATCH } from "./sql-base";
 import type { Adapter, AdapterContext, ParsedStatement, RunContext, StreamBatch, StreamSource, WritePlan } from "./types";
 
@@ -125,7 +125,7 @@ class RedisAdapter implements Adapter {
           tls: connection.tls === "off" ? undefined : tlsClientOptions(connection, endpoint),
         };
         const instance = new IORedis(options);
-        instance.on("error", () => undefined);
+        instance.on("error", logDriverError("Redis"));
         instance.on("end", () => {
           this.clients.delete(db);
         });

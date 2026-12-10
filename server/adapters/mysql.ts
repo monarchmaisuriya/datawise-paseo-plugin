@@ -1,6 +1,7 @@
 import { connect, isIP } from "node:net";
 import type { Connection, FieldPacket, Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { loadDriver } from "../drivers";
+import { logDriverError } from "../errors";
 import type { ColumnInfo, ObjectDetails, ObjectRef, Scope } from "../../shared/contracts";
 import { SqlAdapter, type SqlCursor, type SqlDialectRules, type SqlDriver, type SqlSession } from "./sql-base";
 import type { Adapter, AdapterContext } from "./types";
@@ -73,7 +74,12 @@ class MysqlDriver implements SqlDriver {
   }
 
   private pool(): Promise<Pool> {
-    this.poolPromise ??= loadDriver<typeof import("mysql2/promise")>("mysql2/promise").then((mysql) => mysql.createPool({ ...this.options(), connectionLimit: 3, waitForConnections: true, flags: ["FOUND_ROWS"] }));
+    this.poolPromise ??= loadDriver<typeof import("mysql2/promise")>("mysql2/promise").then((mysql) => {
+      const pool = mysql.createPool({ ...this.options(), connectionLimit: 3, waitForConnections: true, flags: ["FOUND_ROWS"] });
+      // mysql2 removes a pooled connection on its first error with a one-time listener, so a second error would be unheard.
+      pool.on("connection", (connection) => connection.on("error", logDriverError("MySQL")));
+      return pool;
+    });
     return this.poolPromise;
   }
 
@@ -197,7 +203,7 @@ class MysqlDriver implements SqlDriver {
   async dedicated(scope: Scope): Promise<SqlSession> {
     const mysql = await loadDriver<typeof import("mysql2/promise")>("mysql2/promise");
     const connection = await mysql.createConnection({ ...this.options(), database: scope.database || this.context.connection.database || undefined, flags: ["FOUND_ROWS"] });
-    connection.on("error", () => undefined);
+    connection.on("error", logDriverError("MySQL"));
     return this.session(connection, connection.threadId, () => connection.end());
   }
 

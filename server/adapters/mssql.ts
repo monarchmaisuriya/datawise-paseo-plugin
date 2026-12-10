@@ -1,5 +1,6 @@
 import type { ConnectionPool, config as MssqlConfig, Request, Transaction } from "mssql";
 import { loadDriver } from "../drivers";
+import { logDriverError } from "../errors";
 import type { ColumnInfo, ObjectDetails, ObjectRef, Scope } from "../../shared/contracts";
 import { groupRows, SqlAdapter, type SqlCursor, type SqlDialectRules, type SqlDriver, type SqlSession } from "./sql-base";
 import type { Adapter, AdapterContext } from "./types";
@@ -81,7 +82,7 @@ class MssqlDriver implements SqlDriver {
     if (!pool) {
       pool = loadDriver<typeof import("mssql")>("mssql").then((sql) => {
         const instance = new sql.ConnectionPool(this.options(database, 3));
-        instance.on("error", () => undefined);
+        instance.on("error", logDriverError("SQL Server"));
         return instance.connect();
       });
       this.pools.set(key, pool);
@@ -131,7 +132,7 @@ class MssqlDriver implements SqlDriver {
   async dedicated(scope: Scope): Promise<SqlSession> {
     const sql = await loadDriver<typeof import("mssql")>("mssql");
     const pool = new sql.ConnectionPool(this.options(scope.database, 1));
-    pool.on("error", () => undefined);
+    pool.on("error", logDriverError("SQL Server"));
     await pool.connect();
     return this.session(pool, () => pool.close());
   }
