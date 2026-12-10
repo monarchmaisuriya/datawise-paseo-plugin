@@ -42,18 +42,19 @@ function ReadPolicy({ children }: { children: ReactNode }) {
   return children;
 }
 
-export function DatawiseApp(props: PluginSurfaceProps & { workspaceId?: string; tab?: PluginTab }) {
+// `params.request` (from a chat's footer) opens the agent requests on that request.
+export function DatawiseApp(props: PluginSurfaceProps & { workspaceId?: string; tab?: PluginTab; params?: Readonly<Record<string, string>> }) {
   const { theme, layout, workspaceId, tab } = props;
   return (
     <DatawiseProviders theme={theme} compact={layout.compact}>
       <PendingProvider onCount={tab ? (count) => tab.setModified(count > 0) : undefined}>
-        <Main surface={workspaceId ? `panel:${workspaceId}` : "screen"} workspaceId={workspaceId} />
+        <Main surface={workspaceId ? `panel:${workspaceId}` : "screen"} workspaceId={workspaceId} openRequest={props.params?.request ?? null} />
       </PendingProvider>
     </DatawiseProviders>
   );
 }
 
-function Main({ surface, workspaceId }: { surface: string; workspaceId?: string }) {
+function Main({ surface, workspaceId, openRequest = null }: { surface: string; workspaceId?: string; openRequest?: string | null }) {
   const ui = useUi();
   const api = useApi();
   const ask = useConfirm();
@@ -70,7 +71,14 @@ function Main({ surface, workspaceId }: { surface: string; workspaceId?: string 
   const [restored, setRestored] = useState(false);
   // Waits here until the connection can be used, as a session-only password may have to be asked for first.
   const [objectToRestore, setObjectToRestore] = useState<ObjectInfo | null>(null);
-  const [agentRequestsOpen, setAgentRequestsOpen] = useState(false);
+  // Opened on one request when a chat's footer asked for it; each new request id opens it again.
+  const [agentRequestsOpen, setAgentRequestsOpen] = useState(openRequest !== null);
+  const [requestToShow, setRequestToShow] = useState<string | null>(openRequest);
+  useEffect(() => {
+    if (openRequest === null) return;
+    setRequestToShow(openRequest);
+    setAgentRequestsOpen(true);
+  }, [openRequest]);
   const [reviewing, setReviewing] = useState<{ requestId: string; connectionId: string | null; values: ConnectionProposal } | null>(null);
   const waitingRequests = usePendingAgentRequests();
 
@@ -233,7 +241,11 @@ function Main({ surface, workspaceId }: { surface: string; workspaceId?: string 
       ) : null}
       {agentRequestsOpen ? (
         <AgentRequestsModal
-          onClose={() => setAgentRequestsOpen(false)}
+          initialId={requestToShow}
+          onClose={() => {
+            setAgentRequestsOpen(false);
+            setRequestToShow(null);
+          }}
           onReview={(requestId, reviewedId, values) => {
             setAgentRequestsOpen(false);
             setReviewing({ requestId, connectionId: reviewedId, values });

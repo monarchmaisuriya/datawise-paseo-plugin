@@ -1,9 +1,10 @@
 import { type PluginChatFooterItemProps, type PluginClientContext, type PluginSidebarItemProps, useAgent, useRpc } from "@getpaseo/plugin/client";
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { DatawiseApp } from "./client/app";
-import { FOOTER_INSET, turnInProgress, waitingForAgent } from "./client/chat-requests";
+import { chatRequestsLine, FOOTER_INSET, turnInProgress } from "./client/chat-requests";
 import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
 import { receiveAgentOpen } from "./client/agent-open";
@@ -26,22 +27,29 @@ function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProp
   return <SidebarRow icon="Database" active={currentScreen?.screenId === "main"} onPress={() => openScreen({ screenId: "main" })} trailing={waiting > 0 ? <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600", paddingRight: 8 }}>{waiting}</Text> : undefined} />;
 }
 
-// At the end of a chat, once its turn has finished: the Datawise requests this chat made that wait for the person, in
-// the same box as the other review cards at the end of a chat (thin border, a monochrome icon, the count, a chevron at
-// the right end). Pressing it opens Datawise.
+// At the end of a chat, once its turn has finished: what this chat's waiting Datawise request asks for, how many more
+// wait, and how long until it expires (nothing is written if it does), in the same box as the other review cards at
+// the end of a chat. Pressing it opens Datawise on that request.
 function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps) {
   const requests = useRequestsOutsideDatawise();
   const status = useAgent(agentId, (agent) => agent.status);
-  const waiting = waitingForAgent(requests.data?.requests ?? [], agentId);
-  if (waiting === 0 || turnInProgress(status)) return null;
+  const [now, setNow] = useState(Date.now());
+  const line = chatRequestsLine(requests.data?.requests ?? [], agentId, now);
+  // The countdown moves on its own between the 15 s refreshes.
+  useEffect(() => {
+    if (!line) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [line === null]);
+  if (!line || turnInProgress(status)) return null;
   const c = theme.colors;
   return (
     <View style={FOOTER_INSET}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${waiting} Datawise request${waiting === 1 ? "" : "s"} waiting for your approval. Review in Datawise; nothing is written until you approve`} onPress={() => openScreen({ screenId: "main" })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Datawise request waiting for your approval: ${line.lead}${line.rest}. Review it in Datawise; nothing is written until you approve`} onPress={() => openScreen({ screenId: "main", params: { request: line.firstId } })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
         <Icon name="Database" size={15} color={c.foregroundMuted} />
         <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
-          <Text style={{ color: c.foreground }}>{`${waiting} Datawise request${waiting === 1 ? "" : "s"}`}</Text>
-          {" · waiting for your approval"}
+          <Text style={{ color: c.foreground }}>{line.lead}</Text>
+          {line.soon ? <Text style={{ color: c.statusWarning }}>{line.rest}</Text> : line.rest}
         </Text>
         <Icon name="ChevronRight" size={15} color={c.foregroundMuted} />
       </Pressable>
