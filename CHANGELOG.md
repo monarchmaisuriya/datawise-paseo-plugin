@@ -1,5 +1,17 @@
 # Changelog
 
+All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
+
+## [0.10.0] - 2026-12-10
+- Show a chat's waiting Datawise requests at the end of that chat, with a Review button, on Paseo 0.20.3 and later. Still requires Paseo 0.20.2; older apps keep the sidebar count only. The development SDK is now 0.20.3.
+- Close an SSH tunnel when the database driver cannot start on it, and end the SSH session when no local port can be opened.
+- Save the SSH server's key on first use before the connection is used; if it cannot be saved, the connection is closed with an error.
+- Log driver connection errors for PostgreSQL, MySQL, SQL Server and Redis, without secrets, at the adapter instead of dropping them; the process-wide handlers stay only as a fallback.
+- Log a query history entry that could not be saved.
+- Forget a deleted or replaced connection secret, and never hide secrets shorter than 4 characters.
+- Refuse a ninth running job on one connection, and forget old finished jobs when jobs are read.
+- Stop polling a job when the view that started it closes.
+
 ## 0.9.0
 
 - Retain structured import outcome receipts across restarts, with confirmed completion, rollback, partial progress and unknown outcomes kept distinct.
@@ -22,10 +34,6 @@
 
 - Add “Open Datawise beside chat” to workspace commands. It reveals and arranges the browser tab without running queries or changing connection approvals.
 - Require Paseo 0.19.1 or later and align the development SDK and lockfile.
-
-All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
-
-## [Unreleased]
 
 ## [0.7.0] - 2026-11-14
 

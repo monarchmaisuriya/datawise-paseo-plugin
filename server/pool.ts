@@ -1,33 +1,46 @@
 import { ENGINES } from "../shared/engines";
 import { ADAPTERS } from "./adapters";
 import type { Adapter, Endpoint } from "./adapters/types";
+import { errorMessage } from "./errors";
 import type { Store, StoredConnection } from "./store";
 import { openTunnel, type Tunnel } from "./tunnel";
 
 const DEFAULT_IDLE_CLOSE_MS = 10 * 60 * 1000;
 
-interface Live {
-  adapter: Promise<Adapter>;
+interface Built {
+  adapter: Adapter;
   tunnel: Tunnel | null;
+}
+
+interface Live {
+  built: Promise<Built>;
   lastUsed: number;
   busy: number;
 }
 
-async function build(connection: StoredConnection, onTunnel: (tunnel: Tunnel) => void, onLost: () => void): Promise<Adapter> {
+// Owns the tunnel until the adapter exists, so a failure after it opened never leaves it open. beforeUse runs
+// before the adapter is made: a connection is never used until it succeeds.
+async function build(connection: StoredConnection, onLost: () => void, beforeUse?: (tunnel: Tunnel) => Promise<void>): Promise<Built> {
   const engine = ENGINES[connection.engine];
   let endpoint: Endpoint | null = null;
+  let tunnel: Tunnel | null = null;
   if (engine.fields.includes("host")) {
     if (!connection.host) throw new Error(`${engine.label} needs a host.`);
     const port = connection.port ?? engine.defaultPort;
     if (port === null) throw new Error(`${engine.label} needs a port.`);
     endpoint = { host: connection.host, port, tlsServername: connection.host };
     if (connection.ssh && engine.supportsSsh) {
-      const tunnel = await openTunnel(connection, { host: connection.host, port }, onLost);
-      onTunnel(tunnel);
+      tunnel = await openTunnel(connection, { host: connection.host, port }, onLost);
       endpoint = { host: tunnel.host, port: tunnel.port, tlsServername: connection.host };
     }
   }
-  return ADAPTERS[connection.engine]({ connection, endpoint, onLost });
+  try {
+    if (tunnel && beforeUse) await beforeUse(tunnel);
+    return { adapter: await ADAPTERS[connection.engine]({ connection, endpoint, onLost }), tunnel };
+  } catch (error) {
+    tunnel?.close();
+    throw error;
+  }
 }
 
 // One live adapter per connection. Idle ones close. A lost one is dropped, and the next request builds
@@ -62,20 +75,16 @@ export class Pool {
     let entry = this.live.get(connectionId);
     if (!entry) {
       const fresh: Live = {
-        adapter: build(
+        built: build(
           connection,
-          (tunnel) => {
-            fresh.tunnel = tunnel;
-            if (connection.sshHostFingerprint === null) void this.store.setSshFingerprint(connection.id, tunnel.fingerprint);
-          },
           () => void this.disconnect(connectionId),
+          (tunnel) => this.pinSshKey(connection, tunnel),
         ),
-        tunnel: null,
         lastUsed: Date.now(),
         busy: 0,
       };
       this.live.set(connectionId, fresh);
-      fresh.adapter.catch(() => {
+      fresh.built.catch(() => {
         if (this.live.get(connectionId) === fresh) this.live.delete(connectionId);
       });
       entry = fresh;
@@ -83,10 +92,20 @@ export class Pool {
     entry.busy += 1;
     entry.lastUsed = Date.now();
     try {
-      return await work(await entry.adapter, connection);
+      return await work((await entry.built).adapter, connection);
     } finally {
       entry.busy -= 1;
       entry.lastUsed = Date.now();
+    }
+  }
+
+  // The first key seen is saved before the connection is used, so a later change of key is always caught.
+  private async pinSshKey(connection: StoredConnection, tunnel: Tunnel): Promise<void> {
+    if (connection.sshHostFingerprint !== null) return;
+    try {
+      await this.store.setSshFingerprint(connection.id, tunnel.fingerprint);
+    } catch (error) {
+      throw new Error(`The SSH server's key could not be saved, so the connection was closed: ${errorMessage(error)}`);
     }
   }
 
@@ -99,31 +118,27 @@ export class Pool {
     const entry = this.live.get(connectionId);
     if (!entry) return;
     this.live.delete(connectionId);
+    // A build that failed closed its own tunnel, and its error went to the request that started it.
+    const built = await entry.built.catch(() => null);
+    if (!built) return;
     try {
-      await (await entry.adapter).close();
+      await built.adapter.close();
     } catch {
       // Closing a connection that already failed has nothing further to report.
     }
-    entry.tunnel?.close();
+    built.tunnel?.close();
   }
 
   // Tries a connection that may not be saved, and always cleans up after itself.
   async test(connection: StoredConnection): Promise<{ serverVersion: string; latencyMs: number; fingerprint: string | null }> {
-    let tunnel: Tunnel | null = null;
     const started = Date.now();
-    const adapter = await build(
-      connection,
-      (opened) => {
-        tunnel = opened;
-      },
-      () => undefined,
-    );
+    const { adapter, tunnel } = await build(connection, () => undefined);
     try {
       const { serverVersion } = await adapter.ping();
-      return { serverVersion, latencyMs: Date.now() - started, fingerprint: (tunnel as Tunnel | null)?.fingerprint ?? null };
+      return { serverVersion, latencyMs: Date.now() - started, fingerprint: tunnel?.fingerprint ?? null };
     } finally {
       await adapter.close().catch(() => undefined);
-      (tunnel as Tunnel | null)?.close();
+      tunnel?.close();
     }
   }
 

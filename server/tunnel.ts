@@ -83,6 +83,9 @@ export async function openTunnel(connection: StoredConnection, target: { host: s
       if (address && typeof address === "object") resolve(address.port);
       else reject(new Error("Could not open a local port for the SSH tunnel."));
     });
+  }).catch((error: unknown) => {
+    close();
+    throw error;
   });
 
   return { host: "127.0.0.1", port, fingerprint, close };

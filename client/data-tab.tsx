@@ -12,7 +12,7 @@ import { rowId, toEdits } from "../shared/staging";
 import { parseEdited } from "../shared/values";
 import { dropMissingColumns, visiblePositions } from "../shared/view-columns";
 import { autoWidths, Grid, usePointerResize } from "./grid";
-import { Btn, cellText, Chip, errorText, Field, isBytes, Message, Modal, MoreMenu, Section, Select, useApi, useConfirm, useGuardedRun, useUi, waitForJob } from "./kit";
+import { Btn, cellText, Chip, errorText, Field, isBytes, Message, Modal, MoreMenu, Section, Select, useApi, useConfirm, useGuardedRun, useUi, useUnmountSignal, waitForJob } from "./kit";
 import { usePending } from "./pending";
 import { usePreferences } from "./preferences";
 import { RowForm, type RowFormMode } from "./row-form";
@@ -66,6 +66,7 @@ function DataGrid({ connection, refObject, saved, canSaveView, details, initialF
   const client = useQueryClient();
   const ask = useConfirm();
   const guarded = useGuardedRun();
+  const unmounted = useUnmountSignal();
   const toast = useToast();
   const pending = usePending();
   const preferences = usePreferences();
@@ -214,11 +215,12 @@ function DataGrid({ connection, refObject, saved, canSaveView, details, initialF
 
   const countRows = async () => {
     setCount("counting…");
+    const signal = unmounted();
     try {
-      const job = await waitForJob(api, await api.countRows({ ref: refObject, filters }));
+      const job = await waitForJob(api, await api.countRows({ ref: refObject, filters }), undefined, signal);
       setCount(job.status === "done" ? `${job.count ?? 0} rows` : (job.error ?? "could not count"));
     } catch (error) {
-      setCount(errorText(error));
+      if (!signal.aborted) setCount(errorText(error));
     }
   };
 

@@ -6,6 +6,8 @@ import { CommitUnknown, PartialRunError } from "./adapters/sql-base";
 // A finished job is kept long enough for a client to come back for it, then forgotten. Rows are in memory.
 const KEEP_FINISHED_MS = 10 * 60 * 1000;
 const MAX_JOBS = 200;
+// Each running job can hold a database session and rows in memory, so one connection cannot take them all.
+const MAX_RUNNING_PER_CONNECTION = 8;
 
 export interface JobOutcome {
   // The owner has confirmed completion; a late cancellation cannot undo it.
@@ -19,6 +21,7 @@ export interface JobOutcome {
 }
 
 interface Job {
+  connectionId: string;
   view: JobView;
   controller: AbortController;
   finishedAt: number | null;
@@ -31,9 +34,10 @@ interface Job {
 export class Jobs {
   private readonly jobs = new Map<string, Job>();
 
-  start(kind: JobView["kind"], path: string | null, work: (job: { id: string; startedAt: string; signal: AbortSignal; setRows(rows: number): void; setPath(path: string): void; setImportReceipt(receipt: ImportReceipt): void; setImportReceiptWarning(warning: string): void }) => Promise<JobOutcome>): JobView {
-    this.forgetOld();
+  start(connectionId: string, kind: JobView["kind"], path: string | null, work: (job: { id: string; startedAt: string; signal: AbortSignal; setRows(rows: number): void; setPath(path: string): void; setImportReceipt(receipt: ImportReceipt): void; setImportReceiptWarning(warning: string): void }) => Promise<JobOutcome>): JobView {
+    this.checkRoom(connectionId);
     const job: Job = {
+      connectionId,
       controller: new AbortController(),
       finishedAt: null,
       finished: Promise.resolve(null as never),
@@ -77,7 +81,15 @@ export class Jobs {
     return job.view;
   }
 
+  // Throws when the connection is at its limit. For a caller that must know before it changes anything else.
+  checkRoom(connectionId: string): void {
+    this.forgetOld();
+    const running = [...this.jobs.values()].filter((item) => item.connectionId === connectionId && item.finishedAt === null).length;
+    if (running >= MAX_RUNNING_PER_CONNECTION) throw new Error(`This connection already has ${MAX_RUNNING_PER_CONNECTION} jobs running. Wait for one to finish, or stop one.`);
+  }
+
   status(id: string): JobView {
+    this.forgetOld();
     const job = this.jobs.get(id);
     // Jobs live in memory. Say what that means instead of a bare "not found": a write may have landed.
     if (!job) throw new Error("This job is gone, because the plugin restarted or too much time passed. If it was changing data, check the database before running it again.");
@@ -86,6 +98,7 @@ export class Jobs {
 
   // For a run an agent proposed: the request reports how the job ended, not that it started.
   wait(id: string): Promise<JobView> {
+    this.forgetOld();
     const job = this.jobs.get(id);
     if (!job) return Promise.reject(new Error("This job is gone."));
     return job.finished;

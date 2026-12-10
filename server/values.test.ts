@@ -61,6 +61,28 @@ describe("secrets", () => {
   });
 });
 
+describe("the secret list", () => {
+  it("ignores a secret too short to hide without hiding ordinary text", () => {
+    registerSecret("abc");
+    expect(scrubSecrets("abc table")).toBe("abc table");
+  });
+
+  it("forgets a deleted connection's secret and keeps the others", async () => {
+    const store = new Store(async () => mkdtempSync(join(tmpdir(), "dw-store-")));
+    const gone = await store.saveConnection({ name: "gone", engine: "postgres" as const, host: "db", password: "old-secret-1" });
+    await store.saveConnection({ name: "kept", engine: "postgres" as const, host: "db", password: "kept-secret-2" });
+    await store.deleteConnection(gone.id);
+    expect(scrubSecrets("old-secret-1 kept-secret-2")).toBe("old-secret-1 [hidden]");
+  });
+
+  it("forgets a replaced secret when the connection is saved", async () => {
+    const store = new Store(async () => mkdtempSync(join(tmpdir(), "dw-store-")));
+    const { id } = await store.saveConnection({ name: "x", engine: "postgres" as const, host: "db", password: "first-secret" });
+    await store.saveConnection({ name: "x", engine: "postgres" as const, host: "db", id, password: "second-secret" });
+    expect(scrubSecrets("first-secret second-secret")).toBe("first-secret [hidden]");
+  });
+});
+
 describe("the store", () => {
   const form = { name: "x", engine: "postgres" as const, host: "db", password: "hunter22" };
 

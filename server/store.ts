@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { agentAccess, agentRowAccess, connectionColor, type ConnectionView, connectionInput, environmentLabel, type HistoryEntry, historyEntry, type SavedQuery, safetyMode, savedQuery, sshInput, tlsMode, engineId } from "../shared/contracts";
 import { agentRowAccessRefusal } from "../shared/agent-access";
-import { registerSecret } from "./errors";
+import { registerSecret, replaceSecrets } from "./errors";
 
 const storedConnection = z.object({
   id: z.string(),
@@ -125,9 +125,14 @@ export class Store {
     }
     // A damaged file is reported and left alone. Starting empty here would overwrite it on next save.
     const parsed: StoreFile = raw === null ? { version: 1, connections: [], history: {}, saved: {} } : storeFile.parse(JSON.parse(raw));
-    for (const connection of parsed.connections) for (const field of SECRET_FIELDS) registerSecret(connection[field]);
     this.state = parsed;
+    this.registerSecrets();
     return parsed;
+  }
+
+  // Rebuilt from what is stored whenever a connection is saved or deleted, so the list never keeps an old secret.
+  private registerSecrets() {
+    replaceSecrets((this.state?.connections ?? []).flatMap((connection) => SECRET_FIELDS.map((field) => connection[field])));
   }
 
   // Writes one at a time and replaces the file in one step, so a crash leaves the old file whole.
@@ -194,6 +199,7 @@ export class Store {
     const index = state.connections.findIndex((item) => item.id === resolved.id);
     if (index === -1) state.connections.push(resolved);
     else state.connections[index] = resolved;
+    this.registerSecrets();
     await this.persist();
     return resolved;
   }
@@ -203,6 +209,7 @@ export class Store {
     state.connections = state.connections.filter((item) => item.id !== id);
     delete state.history[id];
     delete state.saved[id];
+    this.registerSecrets();
     await this.persist();
   }
 

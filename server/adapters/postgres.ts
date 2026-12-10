@@ -1,5 +1,6 @@
 import type { ClientConfig, Pool as PgPool, PoolClient, QueryResult as PgResult } from "pg";
 import { loadDriver } from "../drivers";
+import { logDriverError } from "../errors";
 import { tlsClientOptions } from "../tls";
 import type { ColumnInfo, ObjectDetails, ObjectRef, Scope } from "../../shared/contracts";
 import { ansiQuote, SqlAdapter, type SqlCursor, type SqlDialectRules, type SqlDriver, type SqlSession } from "./sql-base";
@@ -85,7 +86,9 @@ class PgDriver implements SqlDriver {
       const pg = await loadDriver<typeof import("pg")>("pg");
       pool = new pg.Pool({ ...(await this.configWithTypes(key)), max: 3, idleTimeoutMillis: 60000 });
       // An idle connection dying is not a failure of any request. The next request gets a new one.
-      pool.on("error", () => undefined);
+      pool.on("error", logDriverError("PostgreSQL"));
+      // pg-pool stops listening while a client is checked out, so one that dies between statements needs its own.
+      pool.on("connect", (client) => client.on("error", logDriverError("PostgreSQL")));
       this.pools.set(key, pool);
     }
     return pool;
@@ -143,7 +146,7 @@ class PgDriver implements SqlDriver {
   async dedicated(scope: Scope): Promise<SqlSession> {
     const pg = await loadDriver<typeof import("pg")>("pg");
     const client = new pg.Client(await this.configWithTypes(scope.database));
-    client.on("error", () => undefined);
+    client.on("error", logDriverError("PostgreSQL"));
     await client.connect();
     if (scope.schema) await client.query(`SET search_path TO ${ansiQuote(scope.schema)}`);
     const pid = (client as unknown as { processID: number }).processID;

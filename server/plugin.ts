@@ -97,7 +97,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   const historyTrims = new Set<Promise<void>>();
   const views = new SideFile(findFolder, "views.json", z.object({ views: z.record(z.string(), savedView) }), () => ({ views: {} }));
   const workspace = new SideFile(findFolder, "workspace.json", z.object({ places: z.record(z.string(), savedPlace), tabs: z.record(z.string(), queryTabs) }), () => ({ places: {}, tabs: {} }));
-  const preferences = new PreferencesReader(server.registerSettings(preferencesDocument) as never, (values) => {
+  const preferences = new PreferencesReader(server.registerSettings(preferencesDocument), (values) => {
     if (stopping) return;
     pool.setIdleCloseMinutes(values.idleCloseMinutes);
     const trim = store.trimHistory(values.historyLength).catch((error: unknown) => onStray(error));
@@ -152,8 +152,8 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   // every agent on the daemon from opening a session.
   const removeAgentHook = server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...request.tools, ...agentTools] }));
 
-  // Sockets die, and a driver event with no listener would otherwise end this process and every job in
-  // it. Log it, without details that could hold a secret, and let the pool rebuild on the next request.
+  // Scaffold: each adapter now listens for its driver's 'error' events itself. These catch an emitter an adapter
+  // missed, so it is logged instead of ending the daemon. Remove when a release has logged no stray driver error.
   process.on("uncaughtException", onStray);
   process.on("unhandledRejection", onStray);
 
@@ -170,7 +170,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
     const answer = gate({ mode, writes: true, confirmed, preview: plan.preview });
     if (answer.kind === "confirm") return { status: "confirm", preview: answer.preview, reason: answer.reason };
     stillWanted();
-    const job = jobs.start("write", null, async () => ({ affected: await pool.use(connectionId, () => plan.run()) }));
+    const job = jobs.start(connectionId, "write", null, async () => ({ affected: await pool.use(connectionId, () => plan.run()) }));
     return { status: "started", job };
   };
 
@@ -278,7 +278,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   server.handle(rpc.describeObject, guard(async (ref: ObjectRef) => withDeadline(pool.use(ref.connectionId, (adapter) => adapter.describe(ref)))));
   server.handle(rpc.readRows, guard(async ({ ref, query }: RpcInput<typeof rpc.readRows>) => withDeadline(pool.use(ref.connectionId, async (adapter) => adapter.read(ref, query, (await preferences.get()).cellPreviewChars)))));
   server.handle(rpc.readRow, guard(async ({ ref, key }: RpcInput<typeof rpc.readRow>) => withDeadline(pool.use(ref.connectionId, (adapter) => adapter.readRow(ref, key)))));
-  server.handle(rpc.countRows, guard(async ({ ref, filters }: RpcInput<typeof rpc.countRows>) => jobs.start("count", null, async () => ({ count: await pool.use(ref.connectionId, (adapter) => adapter.count(ref, filters, READ_DEADLINE_MS)) }))));
+  server.handle(rpc.countRows, guard(async ({ ref, filters }: RpcInput<typeof rpc.countRows>) => jobs.start(ref.connectionId, "count", null, async () => ({ count: await pool.use(ref.connectionId, (adapter) => adapter.count(ref, filters, READ_DEADLINE_MS)) }))));
 
   server.handle(
     rpc.writeRows,
@@ -340,11 +340,12 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
         return requests.summaryOf(rejected);
       }
       if (requests.get(id).kind === "connection") throw new Error("Approve this by saving the connection in the form.");
+      jobs.checkRoom(requests.get(id).connectionId);
       // Flipped first, so a second press cannot run it. Everything slow happens in the job, past the RPC limit.
       const request = requests.take(id);
       if (request.kind === "action") {
         event("approved", request);
-        jobs.start("write", null, async () => {
+        jobs.start(request.connectionId, "write", null, async () => {
           try {
             const affected = await runApprovedAction(request, confirmName);
             request.status = "done";
@@ -361,7 +362,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
         return requests.summaryOf(request);
       }
       event("approved", request);
-      jobs.start("write", null, async ({ signal }) => {
+      jobs.start(request.connectionId, "write", null, async ({ signal }) => {
         try {
           const affected = await pool.use(request.connectionId, async (adapter, connection) => {
             // Asked again now, because the answer may have changed while this waited.
@@ -526,12 +527,12 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
           });
           if (answer.kind === "confirm") return { status: "confirm" as const, preview: answer.preview, reason: answer.reason };
           stillWanted();
-          const job = jobs.start("query", null, async ({ signal }): Promise<JobOutcome> => {
+          const job = jobs.start(connection.id, "query", null, async ({ signal }): Promise<JobOutcome> => {
             const started = Date.now();
             const combined = AbortSignal.any([signal, AbortSignal.timeout(input.timeoutMs)]);
             const finish = async (ok: boolean) => {
               const { keepHistory, historyLength } = await preferences.get();
-              if (keepHistory) await store.addHistory(connection.id, { text: input.text, durationMs: Date.now() - started, ok }, historyLength).catch(() => undefined);
+              if (keepHistory) await store.addHistory(connection.id, { text: input.text, durationMs: Date.now() - started, ok }, historyLength).catch(onStray);
             };
             try {
               const results: QueryResult[] = await pool.use(connection.id, (live) => live.run(statements, { scope: input.scope, limit: input.limit, timeoutMs: input.timeoutMs, signal: combined, readOnly: connection.safety === "read-only", cellLimit: CELL_LIMIT, bytesAsSize: false }));
@@ -607,7 +608,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
         if (value === "" && options.emptyIsNull) return null;
         return infer ? inferValue(value) : value;
       };
-      const job = jobs.start("import", null, async ({ id, startedAt, signal, setRows, setImportReceipt, setImportReceiptWarning }): Promise<JobOutcome> => {
+      const job = jobs.start(ref.connectionId, "import", null, async ({ id, startedAt, signal, setRows, setImportReceipt, setImportReceiptWarning }): Promise<JobOutcome> => {
         let done = 0;
         let adapterEntered = false;
         let receipt = newImportReceipt(id, ref, startedAt);
@@ -717,7 +718,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
         },
       );
       await mkdir(dirname(target), { recursive: true });
-      const job: JobView = jobs.start("export", target, async ({ signal, setRows }): Promise<JobOutcome> => {
+      const job: JobView = jobs.start(sourceConnection(source), "export", target, async ({ signal, setRows }): Promise<JobOutcome> => {
         const partial = `${target}.partial`;
         const output = openOutput(partial);
         const opened = new Promise<void>((resolve, reject) => {
@@ -759,7 +760,7 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   server.handle(
     rpc.exportText,
     guard(async ({ source, format }: RpcInput<typeof rpc.exportText>) =>
-      jobs.start("text", null, async ({ signal, setRows }): Promise<JobOutcome> => {
+      jobs.start(sourceConnection(source), "text", null, async ({ signal, setRows }): Promise<JobOutcome> => {
         let text = "";
         let truncated = false;
         const { rows } = await runExportBody(source, format, signal, async (chunk, count) => {
