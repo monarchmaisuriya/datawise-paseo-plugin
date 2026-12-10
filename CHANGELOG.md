@@ -2,6 +2,10 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.11.0] - 2026-12-10
+
+- The chat footer says what this chat's waiting request asks for ("change 12 rows in orders", or its own headline), how many more wait, and how long until it expires; under five minutes the time turns amber. Pressing it opens Datawise on that request instead of the home screen. A request that expires writes nothing, so the footer is the reminder.
+
 ## [0.10.3] - 2026-12-10
 
 - The requests footer is drawn in the same box as the other review cards at the end of a chat: thin border, a monochrome database icon, the count, and a chevron at the right end; pressing it opens Datawise. It sits as far below the last chat row as a review card does.

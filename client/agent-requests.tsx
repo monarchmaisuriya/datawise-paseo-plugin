@@ -194,10 +194,10 @@ function RequestRow({ request, onOpen }: { request: AgentRequestSummary; onOpen:
   );
 }
 
-export function AgentRequestsModal({ onClose, onReview }: { onClose: () => void; onReview: ReviewConnection }) {
+export function AgentRequestsModal({ onClose, onReview, initialId = null }: { onClose: () => void; onReview: ReviewConnection; initialId?: string | null }) {
   const ui = useUi();
   const api = useApi();
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialId);
   const requests = useQuery({ queryKey: ["datawise", "agent-requests"], queryFn: () => api.listAgentRequests({}), refetchInterval: POLL_MS, retry: false });
   const activity = useQuery({ queryKey: ["datawise", "agent-activity"], queryFn: () => api.listAgentActivity({}), refetchInterval: POLL_MS, retry: false, gcTime: 0 });
   const list = requests.data?.requests ?? [];
