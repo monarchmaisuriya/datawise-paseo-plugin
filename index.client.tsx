@@ -3,7 +3,7 @@ import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Pressable, Text, View } from "react-native";
 import { DatawiseApp } from "./client/app";
-import { turnInProgress, waitingForAgent } from "./client/chat-requests";
+import { FOOTER_INSET, turnInProgress, waitingForAgent } from "./client/chat-requests";
 import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
 import { receiveAgentOpen } from "./client/agent-open";
@@ -26,10 +26,9 @@ function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProp
   return <SidebarRow icon="Database" active={currentScreen?.screenId === "main"} onPress={() => openScreen({ screenId: "main" })} trailing={waiting > 0 ? <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600", paddingRight: 8 }}>{waiting}</Text> : undefined} />;
 }
 
-// Shown at the end of a chat whose agent has Datawise requests waiting, so the person sees them where they were asked.
-// At the end of a chat, once its turn has finished: the Datawise requests this chat made that wait for the person,
-// drawn like Paseo's own step rows (icon, the same left inset, space above, no card) so it never runs into the row
-// before it.
+// At the end of a chat, once its turn has finished: the Datawise requests this chat made that wait for the person, in
+// the same box as the other review cards at the end of a chat (thin border, a monochrome icon, the count, a chevron at
+// the right end). Pressing it opens Datawise.
 function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps) {
   const requests = useRequestsOutsideDatawise();
   const status = useAgent(agentId, (agent) => agent.status);
@@ -37,13 +36,14 @@ function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps)
   if (waiting === 0 || turnInProgress(status)) return null;
   const c = theme.colors;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingLeft: 12, paddingRight: 4, minHeight: 32 }}>
-      <Icon name="Database" size={16} color={c.statusWarning} />
-      <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 14 }} numberOfLines={1}>
-        {waiting} Datawise request{waiting === 1 ? "" : "s"} waiting for your approval
-      </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Review in Datawise; nothing is written until you approve" onPress={() => openScreen({ screenId: "main" })} hitSlop={6} style={({ pressed }) => ({ borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: pressed ? c.surface2 : "transparent" })}>
-        <Text style={{ color: c.foreground, fontSize: 14 }}>Review</Text>
+    <View style={FOOTER_INSET}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${waiting} Datawise request${waiting === 1 ? "" : "s"} waiting for your approval. Review in Datawise; nothing is written until you approve`} onPress={() => openScreen({ screenId: "main" })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
+        <Icon name="Database" size={15} color={c.foregroundMuted} />
+        <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
+          <Text style={{ color: c.foreground }}>{`${waiting} Datawise request${waiting === 1 ? "" : "s"}`}</Text>
+          {" · waiting for your approval"}
+        </Text>
+        <Icon name="ChevronRight" size={15} color={c.foregroundMuted} />
       </Pressable>
     </View>
   );
