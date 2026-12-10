@@ -2,6 +2,10 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.10.2] - 2026-12-10
+
+- The requests footer waits until the chat's turn finishes, so nothing sits inside a live reply. The sidebar count still shows waiting requests at any time.
+
 ## [0.10.1] - 2026-12-10
 
 - The requests footer is a step-style line instead of a filled card. It still shows while the agent works, since the agent is waiting on that approval.
