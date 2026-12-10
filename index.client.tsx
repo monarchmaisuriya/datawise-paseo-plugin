@@ -1,5 +1,5 @@
 import { type PluginChatFooterItemProps, type PluginClientContext, type PluginSidebarItemProps, useRpc } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Pressable, Text, View } from "react-native";
 import { DatawiseApp } from "./client/app";
@@ -27,18 +27,22 @@ function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProp
 }
 
 // Shown at the end of a chat whose agent has Datawise requests waiting, so the person sees them where they were asked.
+// At the end of a chat: the Datawise requests this chat made that wait for the person, drawn like Paseo's own
+// step rows (icon, the same left inset, space above, no card) so it never runs into the row before it. It shows
+// while the agent works too, since the agent is waiting on this approval.
 function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps) {
   const requests = useRequestsOutsideDatawise();
   const waiting = waitingForAgent(requests.data?.requests ?? [], agentId);
   if (waiting === 0) return null;
   const c = theme.colors;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 8, backgroundColor: c.surface1, paddingHorizontal: 10, paddingVertical: 6 }}>
-      <Text style={{ flex: 1, color: c.statusWarning, fontSize: 12 }}>
-        {waiting} Datawise request{waiting === 1 ? "" : "s"} from this chat waiting. Nothing is written until you approve.
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingLeft: 12, paddingRight: 4, minHeight: 32 }}>
+      <Icon name="Database" size={16} color={c.statusWarning} />
+      <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 14 }} numberOfLines={1}>
+        {waiting} Datawise request{waiting === 1 ? "" : "s"} waiting for your approval
       </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Review in Datawise" onPress={() => openScreen({ screenId: "main" })} style={({ pressed }) => ({ borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: pressed ? c.surface2 : "transparent" })}>
-        <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "500" }}>Review</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Review in Datawise; nothing is written until you approve" onPress={() => openScreen({ screenId: "main" })} hitSlop={6} style={({ pressed }) => ({ borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: pressed ? c.surface2 : "transparent" })}>
+        <Text style={{ color: c.foreground, fontSize: 14 }}>Review</Text>
       </Pressable>
     </View>
   );

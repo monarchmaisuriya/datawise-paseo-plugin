@@ -2,6 +2,11 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.10.1] - 2026-12-10
+
+- The requests footer is a step-style line instead of a filled card. It still shows while the agent works, since the agent is waiting on that approval.
+- Chat footer lines now share one layout with Paseo's own step rows: space above, so they never run into the row before them, the same left inset, an icon, muted text and no card.
+
 ## [0.10.0] - 2026-12-10
 - Show a chat's waiting Datawise requests at the end of that chat, with a Review button, on Paseo 0.20.3 and later. Still requires Paseo 0.20.2; older apps keep the sidebar count only. The development SDK is now 0.20.3.
 - Close an SSH tunnel when the database driver cannot start on it, and end the SSH session when no local port can be opened.
