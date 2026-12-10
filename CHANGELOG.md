@@ -2,6 +2,10 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.10.3] - 2026-12-10
+
+- The requests footer is drawn in the same box as the other review cards at the end of a chat: thin border, a monochrome database icon, the count, and a chevron at the right end; pressing it opens Datawise. It sits as far below the last chat row as a review card does.
+
 ## [0.10.2] - 2026-12-10
 
 - The requests footer waits until the chat's turn finishes, so nothing sits inside a live reply. The sidebar count still shows waiting requests at any time.
