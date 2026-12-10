@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRequestSummary } from "../shared/contracts";
-import { waitingForAgent } from "./chat-requests";
+import { turnInProgress, waitingForAgent } from "./chat-requests";
 
 const request = (agentId: string, status: AgentRequestSummary["status"]) => ({ agentId, status }) as AgentRequestSummary;
 
@@ -9,5 +9,12 @@ describe("requests waiting for a chat", () => {
     const list = [request("a", "pending"), request("a", "pending"), request("a", "done"), request("a", "running"), request("b", "pending")];
     expect(waitingForAgent(list, "a")).toBe(2);
     expect(waitingForAgent(list, "c")).toBe(0);
+  });
+});
+
+describe("turns", () => {
+  it("chat footers wait while the turn runs, starts or is not known yet", () => {
+    expect([turnInProgress("running"), turnInProgress("initializing"), turnInProgress(null), turnInProgress(undefined)]).toEqual([true, true, true, true]);
+    expect([turnInProgress("idle"), turnInProgress("error"), turnInProgress("closed")]).toEqual([false, false, false]);
   });
 });

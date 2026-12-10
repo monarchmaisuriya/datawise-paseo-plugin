@@ -1,9 +1,9 @@
-import { type PluginChatFooterItemProps, type PluginClientContext, type PluginSidebarItemProps, useRpc } from "@getpaseo/plugin/client";
+import { type PluginChatFooterItemProps, type PluginClientContext, type PluginSidebarItemProps, useAgent, useRpc } from "@getpaseo/plugin/client";
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Pressable, Text, View } from "react-native";
 import { DatawiseApp } from "./client/app";
-import { waitingForAgent } from "./client/chat-requests";
+import { turnInProgress, waitingForAgent } from "./client/chat-requests";
 import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
 import { receiveAgentOpen } from "./client/agent-open";
@@ -27,13 +27,14 @@ function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProp
 }
 
 // Shown at the end of a chat whose agent has Datawise requests waiting, so the person sees them where they were asked.
-// At the end of a chat: the Datawise requests this chat made that wait for the person, drawn like Paseo's own
-// step rows (icon, the same left inset, space above, no card) so it never runs into the row before it. It shows
-// while the agent works too, since the agent is waiting on this approval.
+// At the end of a chat, once its turn has finished: the Datawise requests this chat made that wait for the person,
+// drawn like Paseo's own step rows (icon, the same left inset, space above, no card) so it never runs into the row
+// before it.
 function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps) {
   const requests = useRequestsOutsideDatawise();
+  const status = useAgent(agentId, (agent) => agent.status);
   const waiting = waitingForAgent(requests.data?.requests ?? [], agentId);
-  if (waiting === 0) return null;
+  if (waiting === 0 || turnInProgress(status)) return null;
   const c = theme.colors;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingLeft: 12, paddingRight: 4, minHeight: 32 }}>
