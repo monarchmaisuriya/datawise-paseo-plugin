@@ -2,6 +2,10 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.12.0] - 2026-12-12
+
+- Requires Paseo 0.21.1 or later on the daemon and app, and builds against `@getpaseo/plugin` 0.21.1. Paseo 0.20 daemons and apps no longer load this version; update Paseo first.
+
 ## [0.11.0] - 2026-12-10
 
 - The chat footer says what this chat's waiting request asks for ("change 12 rows in orders", or its own headline), how many more wait, and how long until it expires; under five minutes the time turns amber. Pressing it opens Datawise on that request instead of the home screen. A request that expires writes nothing, so the footer is the reminder.
