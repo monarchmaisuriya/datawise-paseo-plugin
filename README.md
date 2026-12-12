@@ -1,14 +1,14 @@
 <img src="datawise.png" width="160" alt="Datawise logo">
 
-Requires Paseo 0.20.2 or later. The workspace command “Open Datawise beside chat” reveals the browser tab beside the chat on wide layouts and uses the host's single-pane placement on compact screens. It does not run queries, choose connections or change approvals.
+Requires Paseo 0.21.1 or later. The workspace command “Open Datawise beside chat” reveals the browser tab beside the chat on wide layouts and uses the host's single-pane placement on compact screens. It does not run queries, choose connections or change approvals.
 
 # Datawise
 
 A database client for [Paseo](https://paseo.sh): browse, query, edit, import and export data from PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elasticsearch, Cassandra, DynamoDB and Neo4j. See [OVERVIEW.md](OVERVIEW.md) for what it does and its limits.
 
-Current release: **v0.11.0**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
+Current release: **v0.12.0**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
 
-Requires Paseo 0.20.2 or later, and `npm` on the daemon machine's `PATH`.
+Requires Paseo 0.21.1 or later, and `npm` on the daemon machine's `PATH`.
 
 ![The data view, showing a table of sample customers](assets/data.jpg)
 
@@ -17,7 +17,7 @@ Requires Paseo 0.20.2 or later, and `npm` on the daemon machine's `PATH`.
 ## Install
 
 ```bash
-paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.11.0
+paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.12.0
 ```
 
 To move to a later release, pick a tag from the [releases page](https://github.com/monarchmaisuriya/datawise/releases) and put it in place of `<tag>`:
