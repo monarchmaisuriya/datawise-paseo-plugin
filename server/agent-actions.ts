@@ -85,6 +85,7 @@ export const NEVER_FOR_AGENTS: Record<string, string> = {
   "agent-requests.list": "the person's view of every agent's requests",
   "agent-activity.list": "the person's record of what agents did",
   "agent-activity.clear": "an agent never clears the record of what it did",
+  "agent-tools.policy": "the person's view of which Datawise tools a provider's tool policy blocks",
   "sqlite.inspect": "it reads a file on the daemon machine",
   "jobs.status": "no agent tool starts a job it would follow",
   "jobs.cancel": "no agent tool starts a job it would cancel",

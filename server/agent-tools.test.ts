@@ -23,7 +23,7 @@ function start() {
   const folder = mkdtempSync(join(tmpdir(), "datawise-open-"));
   const handlers = new Map<string, Handler>();
   const inputs = new Map<string, { parse(value: unknown): unknown }>();
-  let hook: ((input: { request: { tools: Tool[] } }) => Promise<{ tools: Tool[] }>) | null = null;
+  let hook: ((input: { request: Record<string, unknown> & { tools: Tool[] } }) => Promise<{ tools: Tool[] }>) | null = null;
   const cleanup = contributeServer(
     {
       handle: (contract: { name: string; input: { parse(value: unknown): unknown } }, handler: Handler) => {
@@ -46,17 +46,24 @@ function start() {
   // Paseo parses every input against its contract before the handler sees it, which fills in defaults.
   const call = (name: string, input: unknown) => (handlers.get(name) as Handler)(inputs.get(name)?.parse(input));
   const pushed: unknown[] = [];
+  // As Paseo does: the handler's cleanup runs once when the window's subscription closes.
   const window = () => {
     const controller = new AbortController();
-    void (handlers.get("agent.opens") as Handler)({}, { push: async (event: unknown) => void pushed.push(event), signal: controller.signal });
-    return () => controller.abort();
+    const cleanup = (handlers.get("agent.opens") as Handler)({}, { push: async (event: unknown) => void pushed.push(event), signal: controller.signal }) as (() => void) | undefined;
+    return () => {
+      controller.abort();
+      cleanup?.();
+    };
   };
+  const sent: { title: string; body: string; key?: string; open?: unknown }[] = [];
+  const notifications = { result: { status: "sent", notificationId: "n-1" } as unknown, send: vi.fn(async (input: (typeof sent)[number]) => { sent.push(input); return notifications.result; }) };
   const use = async (name: string, input: unknown, agent: Record<string, unknown> = { id: "agent-a", title: "Agent A", workspaceId: "ws-1" }) => {
     const tool = (await (hook as NonNullable<typeof hook>)({ request: { tools: [] } })).tools.find((item) => item.name === name) as Tool;
-    return tool.execute(tool.input.parse(input), { agent });
+    return tool.execute(tool.input.parse(input), { agent, notifications });
   };
   const open = (input: unknown, agent?: Record<string, unknown>) => use("datawise_open", input, agent);
-  return { call, use, open, window, pushed, folder, cleanup };
+  const openSession = (request: Record<string, unknown>) => (hook as NonNullable<typeof hook>)({ request: { tools: [], ...request } });
+  return { call, use, open, window, pushed, folder, cleanup, sent, notifications, openSession };
 }
 
 const local = { engine: "sqlite", file: "/tmp/datawise-open-test.db", safety: "confirm" };
@@ -141,6 +148,55 @@ describe("open-tab", () => {
     await call("connections.save", { name: "Dev", ...local });
     await open({ connection: "Dev" });
     expect((await open({ connection: "Dev" })).text).toMatch(/Wait a few seconds/);
+  });
+
+  it("stops telling a window once its subscription closes", async () => {
+    const { call, open, window, pushed } = start();
+    await call("connections.save", { name: "Dev", ...local });
+    const close = window();
+    close();
+    expect((await open({ connection: "Dev" })).text).toMatch(/No Paseo window is open/);
+    expect(pushed).toHaveLength(0);
+  });
+});
+
+describe("session open", () => {
+  const capabilities = (overrides: Record<string, unknown> = {}) => ({ tools: true, disabledTools: [], appendSystemPrompt: true, mcpServers: true, ...overrides });
+
+  it("adds no tools when the provider cannot take plugin tools", async () => {
+    const { openSession } = start();
+    expect((await openSession({ provider: "claude", capabilities: capabilities({ tools: false }) })).tools).toEqual([]);
+  });
+
+  it("leaves out the tools the provider's tool policy blocks, and reports them for the settings screen", async () => {
+    const { call, openSession } = start();
+    const all = (await openSession({ provider: "codex" })).tools.map((tool) => tool.name);
+    const opened = await openSession({ provider: "codex", capabilities: capabilities({ disabledTools: ["datawise_read", "datawise_query", "other_plugin_tool"] }) });
+    expect(opened.tools.map((tool) => tool.name)).toEqual(all.filter((name) => name !== "datawise_read" && name !== "datawise_query"));
+    expect(await call("agent-tools.policy", {})).toEqual({ blocked: [{ provider: "codex", tools: ["datawise_query", "datawise_read"] }] });
+    // Replaced on the provider's next open.
+    await openSession({ provider: "codex", capabilities: capabilities() });
+    expect(await call("agent-tools.policy", {})).toEqual({ blocked: [] });
+  });
+});
+
+describe("waiting request notifications", () => {
+  it("tells the person once per request, keyed to it, and opens the agent's chat", async () => {
+    const { call, use, sent } = start();
+    await call("connections.save", { name: "Dev", ...local });
+    const answer = (await use("datawise_propose_disconnect", { connection: "Dev" })) as { structuredContent?: { requestId: string } };
+    const requestId = answer.structuredContent?.requestId;
+    expect(sent).toEqual([{ title: "Datawise request waiting", body: "Agent A asks to close the open session of Dev. Nothing is written until you approve it in Datawise.", key: `agent-request:${requestId}`, open: { type: "agent", agentId: "agent-a" } }]);
+  });
+
+  it("leaves the request waiting as it was when the person is already looking at the chat", async () => {
+    const { call, use, notifications } = start();
+    notifications.result = { status: "suppressed", reason: "focused" };
+    await call("connections.save", { name: "Dev", ...local });
+    const answer = await use("datawise_propose_connection", { name: "New", engine: "sqlite" });
+    expect(answer.isError).toBeFalsy();
+    expect(notifications.send).toHaveBeenCalledTimes(1);
+    expect(((await call("agent-requests.list", {})) as { requests: { status: string }[] }).requests.map((request) => request.status)).toEqual(["pending"]);
   });
 });
 

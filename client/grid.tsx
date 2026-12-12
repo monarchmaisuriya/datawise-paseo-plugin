@@ -69,7 +69,7 @@ const GridRow = memo(function GridRow({ row, index, columns, sizes, shown, leftP
     const cell = row[position];
     const style = { width: sizes[position], paddingHorizontal: 8, paddingVertical: padding, backgroundColor: edited?.has(position) ? c.surface2 : "transparent" };
     const label = (
-      <Text numberOfLines={1} style={{ fontFamily: MONO, fontSize: TEXT_SIZES[textSize], color: cell === null ? c.foregroundMuted : c.foreground, fontStyle: cell === null ? "italic" : "normal", textDecorationLine: deleted ? "line-through" : "none" }}>
+      <Text numberOfLines={1} style={{ fontFamily: MONO, fontSize: ui.size("code", TEXT_SIZES[textSize]), color: cell === null ? c.foregroundMuted : c.foreground, fontStyle: cell === null ? "italic" : "normal", textDecorationLine: deleted ? "line-through" : "none" }}>
         {cell === null ? nullText : displayText(cell, columns[position], groupNumbers, binaryDisplay === "hex")}
         {cut?.has(position) ? " …" : ""}
       </Text>
@@ -151,7 +151,7 @@ export function Grid({ columns, rows, cutCells, sort, onSort, onRowPress, select
   const ui = useUi();
   const c = ui.colors;
   const { textSize } = usePreferences();
-  const fontSize = TEXT_SIZES[textSize];
+  const fontSize = ui.size("code", TEXT_SIZES[textSize]);
   const pointerResize = usePointerResize();
   const automatic = useMemo(() => autoWidths(columns, rows, fontSize), [columns, rows, fontSize]);
   const [live, setLive] = useState<{ column: string; width: number } | null>(null);

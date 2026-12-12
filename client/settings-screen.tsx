@@ -1,9 +1,12 @@
 import type { PluginSurfaceProps, SettingsState } from "@getpaseo/plugin/client";
-import { useSettings } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { ScrollView, SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import type { SafetyMode } from "../shared/contracts";
+import { rpc, type SafetyMode } from "../shared/contracts";
+import { fontSize } from "./font-scale";
+import { toolPolicyLines } from "./tool-policy";
 import { EXPORT_FORMATS, HISTORY_LENGTHS, IDLE_MINUTES, PAGE_SIZES, type Preferences, preferencesDocument, PREVIEW_LENGTHS, QUERY_LIMITS, TIME_LIMITS_MS } from "../shared/preferences";
 
 type Ready = Extract<SettingsState<typeof preferencesDocument.schema>, { status: "ready" }>;
@@ -64,12 +67,19 @@ function Controls({ settings }: { settings: Ready }) {
 
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(preferencesDocument);
+  const readPolicy = useRpc(rpc.agentToolPolicy);
+  const policy = useQuery({ queryKey: ["datawise", "agent-tool-policy"], queryFn: () => readPolicy({}), retry: false });
   return (
     <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ gap: 16 }}>
+      {toolPolicyLines(policy.data?.blocked ?? []).map((line) => (
+        <Text key={line} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize(theme, "sm", 12) }}>
+          {line}
+        </Text>
+      ))}
       {settings.status === "ready" ? <Controls settings={settings} /> : null}
       {settings.status === "error" || settings.status === "invalid" ? (
         <View style={{ gap: 8 }}>
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>These settings could not be read, so Datawise is using its defaults: {settings.error}</Text>
+          <Text style={{ color: theme.colors.statusDanger, fontSize: fontSize(theme, "base", 13) }}>These settings could not be read, so Datawise is using its defaults: {settings.error}</Text>
           <SettingsAction label="Start again from the defaults" actionLabel="Reset" onPress={() => void settings.reset()} />
         </View>
       ) : null}

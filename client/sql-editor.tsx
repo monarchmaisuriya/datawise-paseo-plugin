@@ -54,7 +54,7 @@ export function SqlEditor({ control, connection, scope, text, onChangeText, onSe
   latest.current = { onChangeText, onSelection, onRun };
   const schema = useCompletionSchema(api, connection, scope, text, web && active && !readOnly && COMPLETION_ENGINES.includes(connection.engine));
   const schemaKey = schema ? JSON.stringify(schema) : "";
-  const fontSize = TEXT_SIZES[usePreferences().textSize];
+  const fontSize = ui.size("code", TEXT_SIZES[usePreferences().textSize]);
 
   useEffect(() => {
     if (!web) return;

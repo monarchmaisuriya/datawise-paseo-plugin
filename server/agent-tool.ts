@@ -1,4 +1,4 @@
-import { defineAgentTool } from "@getpaseo/plugin/server";
+import { type AgentToolContext, defineAgentTool, type PluginNotifications, type PluginNotificationSendResult } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { agentRowLevel } from "../shared/agent-access";
 import { AGENT_OPEN_KEPT_MS, type AgentEvent, type AgentOpenEvent, type QueryTabs, connectionProposal, type ConnectionProposal, exportFormat, importFormat, type JobView, type AgentRequestItem, BYTES_TAG, type Filter, type ObjectInfo, type ObjectRef, type QueryResult, type RowKey, type SavedPlace, type Scope, type Sort, type StagedEdit } from "../shared/contracts";
@@ -6,7 +6,8 @@ import { ENGINES, type EngineId, FILTER_OPS } from "../shared/engines";
 import type { Adapter, ParsedStatement } from "./adapters/types";
 import { PlanRefused } from "./adapters/sql-base";
 import type { HandlerRegistry } from "./agent-actions";
-import { type AgentRequests, MAX_BYTES, MAX_ROWS } from "./agent-requests";
+import { type AgentRequest, type AgentRequests, MAX_BYTES, MAX_ROWS, type NewRequest } from "./agent-requests";
+import { requestWhat, visibleText } from "../shared/agent-display";
 import { errorMessage } from "./errors";
 import { readRecords } from "./formats";
 import type { Jobs } from "./jobs";
@@ -167,6 +168,19 @@ function answerFor(error: unknown) {
   return { text: FAILED, isError: true };
 }
 
+// Tells the person a request waits for them, and opens the agent's chat on tap, where its footer leads to the request.
+// One key per request, so a repeat send within a minute collapses. Paseo raises nothing while the person is looking at
+// that chat and answers "suppressed"; Datawise keeps no record of sends, so the request stays as it was.
+export async function notifyWaiting(notifications: PluginNotifications, request: AgentRequest): Promise<PluginNotificationSendResult> {
+  const who = request.agentTitle ? visibleText(request.agentTitle) : "An agent";
+  return notifications.send({
+    title: "Datawise request waiting",
+    body: `${who} asks to ${requestWhat(request)}. Nothing is written until you approve it in Datawise.`,
+    key: `agent-request:${request.id}`,
+    open: { type: "agent", agentId: request.agentId },
+  });
+}
+
 // Saves the place where it may, tells every open Paseo window, and returns how many there were.
 export type OpenInTab = (event: AgentOpenEvent) => Promise<number>;
 
@@ -185,12 +199,19 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
     if (!connection) throw new Refused(`No connection named ${name} allows this.`);
     return connection;
   };
+  // Every request an agent tool leaves waiting goes through here, so the person is told about each one.
+  const queue = (context: AgentToolContext, fields: NewRequest) => {
+    const request = requests.add(fields);
+    void notifyWaiting(context.notifications, request).catch((error: unknown) => console.error("Datawise: could not send a notification for a waiting request:", errorMessage(error)));
+    return request;
+  };
   // Stores an app action that runs, once the person approves, through the handler the app calls. Its input is
   // parsed now by that action's own contract, so a request that could never run is refused at once.
-  const proposeAction = (agent: { id: string; title: string | null }, connection: StoredConnection, place: string, ref: ObjectRef, name: string, input: unknown, items: AgentRequestItem[], extra: { headline: string; mayBePartial?: boolean; expectedText?: string }) => {
+  const proposeAction = (context: AgentToolContext, connection: StoredConnection, place: string, ref: ObjectRef, name: string, input: unknown, items: AgentRequestItem[], extra: { headline: string; mayBePartial?: boolean; expectedText?: string }) => {
+    const { agent } = context;
     const limit = requests.limitReached(connection.id, agent.id);
     if (limit) throw new Refused(limit);
-    const request = requests.add({
+    const request = queue(context, {
       agentId: agent.id,
       agentTitle: agent.title,
       connectionId: connection.id,
@@ -413,7 +434,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
           // Planning writes nothing. It refuses what could never run, while the agent can still hear why.
           if (inserts.length > 0) await adapter.planInserts(ref, inserts);
           else await adapter.planBatch(ref, edits);
-          const request = requests.add({
+          const request = queue(context, {
             agentId: context.agent.id,
             agentTitle: context.agent.title,
             connectionId: connection.id,
@@ -598,7 +619,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
           if (statements.length === 0) throw new Refused("There is no statement to run.");
           if (statements.length > MAX_STATEMENTS) throw new Refused(`Send at most ${MAX_STATEMENTS} statements at once.`);
           const ref: ObjectRef = { ...scope, name: "" };
-          const request = requests.add({
+          const request = queue(context, {
             agentId: context.agent.id,
             agentTitle: context.agent.title,
             connectionId: connection.id,
@@ -653,7 +674,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
     async execute({ connection: name }, context) {
       try {
         const connection = await anyConnection(name);
-        return proposeAction(context.agent, connection, connection.name, { connectionId: connection.id, name: "" }, "connections.disconnect", { id: connection.id }, [{ kind: "field", label: "Close the open session of", value: connection.name }], { headline: `close the open session of ${connection.name}` });
+        return proposeAction(context, connection, connection.name, { connectionId: connection.id, name: "" }, "connections.disconnect", { id: connection.id }, [{ kind: "field", label: "Close the open session of", value: connection.name }], { headline: `close the open session of ${connection.name}` });
       } catch (error) {
         return answerFor(error);
       }
@@ -670,7 +691,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
         if ((await store.listConnections()).some((item) => item.name === proposal.name)) throw new Refused(`A connection is already named ${proposal.name}. Choose another name.`);
         const limit = requests.limitReached("", context.agent.id);
         if (limit) throw new Refused(limit);
-        const request = requests.add({
+        const request = queue(context, {
           agentId: context.agent.id,
           agentTitle: context.agent.title,
           connectionId: "",
@@ -708,7 +729,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
         if (changed.name && (await store.listConnections()).some((item) => item.id !== connection.id && item.name === changed.name)) throw new Refused(`A connection is already named ${changed.name}. Choose another name.`);
         const limit = requests.limitReached(connection.id, context.agent.id);
         if (limit) throw new Refused(limit);
-        const request = requests.add({
+        const request = queue(context, {
           agentId: context.agent.id,
           agentTitle: context.agent.title,
           connectionId: connection.id,
@@ -742,7 +763,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
       try {
         const connection = await anyConnection(name);
         if (!connection.ssh) throw new Refused(`${name} does not connect through SSH.`);
-        return proposeAction(context.agent, connection, connection.name, { connectionId: connection.id, name: "" }, "connections.clear-ssh-fingerprint", { id: connection.id }, [
+        return proposeAction(context, connection, connection.name, { connectionId: connection.id, name: "" }, "connections.clear-ssh-fingerprint", { id: connection.id }, [
           { kind: "field", label: "Forget the SSH host key of", value: connection.name },
           { kind: "field", label: "After this", value: "The next connection trusts the SSH host key it is shown." },
         ], { headline: `forget the SSH host key of ${connection.name}` });
@@ -817,7 +838,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
           await resolveObject(adapter, connection.engine, scope, table);
           const ref = { ...scope, name: table };
           // The name is left empty here on purpose: only the person's typing on the approval card fills it.
-          return proposeAction(context.agent, connection, placeOf(ref), ref, "data.destroy", { ref, action, confirmName: "" }, [{ kind: "field", label: action === "drop" ? "Delete this table and everything in it" : "Remove every row of this table", value: placeOf(ref) }], { headline: action === "drop" ? `delete the table ${placeOf(ref)}` : `remove every row of ${placeOf(ref)}` });
+          return proposeAction(context, connection, placeOf(ref), ref, "data.destroy", { ref, action, confirmName: "" }, [{ kind: "field", label: action === "drop" ? "Delete this table and everything in it" : "Remove every row of this table", value: placeOf(ref) }], { headline: action === "drop" ? `delete the table ${placeOf(ref)}` : `remove every row of ${placeOf(ref)}` });
         });
       } catch (error) {
         return answerFor(error);
@@ -847,7 +868,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
           await resolveObject(adapter, connection.engine, scope, table);
           const ref = { ...scope, name: table };
           return proposeAction(
-            context.agent,
+            context,
             connection,
             placeOf(ref),
             ref,
@@ -894,7 +915,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
         return await pool.use(connection.id, async (adapter) => {
           const { source, place } = await exportSourceFor(connection, adapter, { database, schema, table, query });
           const { path } = (await handlers.call("export.default-path", { name: fileName, format })) as { path: string };
-          return proposeAction(context.agent, connection, place, { connectionId: connection.id, name: table ?? "" }, "export.start", { source, format, path }, [
+          return proposeAction(context, connection, place, { connectionId: connection.id, name: table ?? "" }, "export.start", { source, format, path }, [
             { kind: "field", label: "Export", value: table ? place : (query as string) },
             { kind: "field", label: "To this new file", value: path },
           ], { headline: `export ${table ? place : "a query"} to a file` });
@@ -968,7 +989,7 @@ export function createAgentTools(store: Store, pool: Pool, requests: AgentReques
         if (matches.length === 0) throw new Refused(`No saved query is named ${queryName}.`);
         if (matches.length > 1) throw new Refused(`More than one saved query is named ${queryName}, so Datawise cannot tell which one you mean.`);
         const saved = matches[0] as { id: string; name: string; text: string };
-        return proposeAction(context.agent, connection, connection.name, { connectionId: connection.id, name: "" }, "saved.delete", { connectionId: connection.id, id: saved.id }, [
+        return proposeAction(context, connection, connection.name, { connectionId: connection.id, name: "" }, "saved.delete", { connectionId: connection.id, id: saved.id }, [
           { kind: "field", label: "Delete the saved query", value: saved.name },
           { kind: "field", label: "Its text", value: saved.text },
         ], { headline: `delete the saved query ${saved.name}`, expectedText: saved.text });

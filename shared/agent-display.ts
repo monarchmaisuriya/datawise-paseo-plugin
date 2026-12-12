@@ -1,4 +1,4 @@
-import { BYTES_TAG } from "./contracts";
+import { type AgentRequestSummary, BYTES_TAG } from "./contracts";
 
 // Characters that draw as nothing or look like something else: control, format, bidirectional, zero-width,
 // unusual spaces, variation selectors and tag characters.
@@ -18,4 +18,12 @@ export function visibleValue(value: unknown): string {
     return `<${Math.floor((encoded.length * 3) / 4)} bytes, starting ${encoded.slice(0, 16)}>`;
   }
   return visibleText(JSON.stringify(value));
+}
+
+// What one waiting request asks for, in a few words: its own headline, else the size and where, such as
+// "update 12 rows in orders" or "run 3 statements in analytics".
+export function requestWhat(request: Pick<AgentRequestSummary, "headline" | "unit" | "rows" | "place">): string {
+  if (request.headline) return visibleText(request.headline);
+  const size = request.unit === "statements" ? `run ${request.rows} statement${request.rows === 1 ? "" : "s"}` : `change ${request.rows} row${request.rows === 1 ? "" : "s"}`;
+  return request.place ? `${size} in ${visibleText(request.place)}` : size;
 }
