@@ -6,7 +6,7 @@ Requires Paseo 0.21.1 or later. The workspace command “Open Datawise beside ch
 
 A database client for [Paseo](https://paseo.sh): browse, query, edit, import and export data from PostgreSQL, MySQL, SQLite, SQL Server, Oracle, ClickHouse, MongoDB, Redis, Elasticsearch, Cassandra, DynamoDB and Neo4j. See [OVERVIEW.md](OVERVIEW.md) for what it does and its limits.
 
-Current release: **v0.12.0**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
+Current release: **v0.13.0**. Datawise follows [Semantic Versioning](https://semver.org/); while it is below 1.0.0, a minor release may include breaking changes. See [CHANGELOG.md](CHANGELOG.md).
 
 Requires Paseo 0.21.1 or later, and `npm` on the daemon machine's `PATH`.
 
@@ -17,7 +17,7 @@ Requires Paseo 0.21.1 or later, and `npm` on the daemon machine's `PATH`.
 ## Install
 
 ```bash
-paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.12.0
+paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.13.0
 ```
 
 To move to a later release, pick a tag from the [releases page](https://github.com/monarchmaisuriya/datawise/releases) and put it in place of `<tag>`:
@@ -32,6 +32,8 @@ To run from a working copy instead, install its dependencies first. Paseo then r
 npm ci --omit=dev --ignore-scripts
 paseo plugin install /path/to/datawise
 ```
+
+On a shared daemon where agents depend on Datawise, you can mark it required (Paseo 0.21): toggle **Required** in its menu under **Settings → Plugins**, run `paseo plugin require datawise`, or add `"required": true` to its entry under `plugins` in the daemon's `config.json`. The daemon then refuses to start without it.
 
 Saved connections live in Paseo's `plugin-data/datawise` folder, so they stay in place across updates and reinstalls.
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRequestSummary } from "../shared/contracts";
-import { chatRequestsLine, FOOTER_INSET, requestWhat, turnInProgress, waitingForAgent } from "./chat-requests";
+import { requestWhat } from "../shared/agent-display";
+import { chatRequestsLine, FOOTER_INSET, turnInProgress, waitingForAgent } from "./chat-requests";
 
 const request = (agentId: string, status: AgentRequestSummary["status"]) => ({ agentId, status }) as AgentRequestSummary;
 

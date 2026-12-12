@@ -548,6 +548,7 @@ export const rpc = {
   decideAgentRequest: defineRpc({ name: "agent-requests.decide", input: z.object({ id: z.string(), approve: z.boolean(), confirmName: z.string().optional() }), output: agentRequestSummary }),
   listAgentActivity: defineRpc({ name: "agent-activity.list", input: z.object({}), output: z.object({ events: z.array(agentActivityEvent) }) }),
   clearAgentActivity: defineRpc({ name: "agent-activity.clear", input: z.object({}), output: ok }),
+  agentToolPolicy: defineRpc({ name: "agent-tools.policy", input: z.object({}), output: z.object({ blocked: z.array(z.object({ provider: z.string(), tools: z.array(z.string()) })) }) }),
   getView: defineRpc({ name: "views.get", input: objectRef, output: savedView }),
   saveView: defineRpc({ name: "views.save", input: z.object({ ref: objectRef, view: savedView }), output: ok }),
   getPlace: defineRpc({ name: "workspace.place.get", input: z.object({ surface: z.string() }), output: z.object({ place: savedPlace.nullable() }) }),

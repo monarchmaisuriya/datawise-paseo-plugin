@@ -478,6 +478,8 @@ const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
 // Stands in for the daemon's settings store and hook registry, so the suite can drive both.
 let preferenceValues: Record<string, unknown> = {};
 const preferenceListeners = new Set<(next: { status: string; values: unknown }) => void>();
+// Paseo hands agent tools a notifications sender; the suite has no app to notify, so sends are accepted and dropped.
+const notifications = { send: async () => ({ status: "sent" as const, notificationId: "conformance" }) };
 const hookHandlers = new Set<(input: { request: { tools: unknown[] } }) => Promise<{ tools: { name: string; execute(input: unknown, context: unknown): Promise<{ text?: string; isError?: boolean }> }[] }>>();
 const folder = mkdtempSync(join(tmpdir(), "datawise-conformance-"));
 const cleanup = contributeServer(
@@ -863,7 +865,7 @@ async function runSpec(key: string, spec: Spec) {
   if (extra) await extra({ check, expect, ref, run, finish, call, keyOf, scope });
   await check("agent tools: names, rows, queries and counts; every write refused", async () => {
     const shared = await call(rpc.saveConnection, { ...base, name: `${spec.label} agent`, safety: "confirm", environment: "development", agentAccess: "schema", agentRowAccess: "read" });
-    const agent = { agent: { id: `agent-${key}`, title: "Agent", workspaceId: null } };
+    const agent = { agent: { id: `agent-${key}`, title: "Agent", workspaceId: null }, notifications };
     const use = async (name: string, input: Record<string, unknown>) => {
       const hook = theHook();
       if (!hook) throw new Error("no hook registered");
@@ -911,7 +913,7 @@ async function runSpec(key: string, spec: Spec) {
         const seen: string[] = [];
         let cursor: string | null = null;
         for (let page = 0; page < 50; page += 1) {
-          const answer = await tool.execute(tool.input.parse({ connection: shared.name, ...spec.scope, table: "dw_wide", limit: 200, ...(cursor ? { cursor } : {}) }), { agent: { id: `agent-wide-${page}`, title: "Agent", workspaceId: null } });
+          const answer = await tool.execute(tool.input.parse({ connection: shared.name, ...spec.scope, table: "dw_wide", limit: 200, ...(cursor ? { cursor } : {}) }), { agent: { id: `agent-wide-${page}`, title: "Agent", workspaceId: null }, notifications });
           expect(!answer.isError, String(answer.text).slice(0, 200));
           const body = JSON.parse(String(answer.text).slice(String(answer.text).indexOf("{"))) as { rows: unknown[][]; nextCursor: string | null };
           seen.push(...body.rows.map((row) => String(row[0])));
@@ -928,7 +930,7 @@ async function runSpec(key: string, spec: Spec) {
   if (spec.engine === "mongodb") {
     await check("agent tools: MongoDB's own databases and collections are refused", async () => {
       const shared = await call(rpc.saveConnection, { ...base, name: "MongoDB every database", database: "", safety: "confirm", environment: "development", agentAccess: "schema", agentRowAccess: "read" });
-      const agent = { agent: { id: "agent-mongo-system", title: "Agent", workspaceId: null } };
+      const agent = { agent: { id: "agent-mongo-system", title: "Agent", workspaceId: null }, notifications };
       const use = async (name: string, input: Record<string, unknown>) => {
         const hook = theHook();
         if (!hook) throw new Error("no hook registered");

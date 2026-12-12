@@ -178,7 +178,7 @@ function DataGrid({ connection, refObject, saved, canSaveView, details, initialF
     return { rows, editedCells, deletedRows };
   }, [data, staged, names]);
   // Measured from the rows the grid draws, pending edits included, so the dialog shows the width on screen.
-  const automatic = useMemo(() => (data ? autoWidths(data.columns, overlay.rows, TEXT_SIZES[preferences.textSize]) : []), [data, overlay.rows, preferences.textSize]);
+  const automatic = useMemo(() => (data ? autoWidths(data.columns, overlay.rows, ui.size("code", TEXT_SIZES[preferences.textSize])) : []), [data, overlay.rows, preferences.textSize, ui]);
 
   const resetPaging = () => {
     setCursors([null]);

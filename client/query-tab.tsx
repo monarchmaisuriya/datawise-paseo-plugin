@@ -180,7 +180,7 @@ function QueryTabButton({ name, active, canClose, onPress, onClose }: { name: st
   return (
     <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 6, backgroundColor: active ? c.surface2 : "transparent" }}>
       <Pressable accessibilityRole="button" accessibilityLabel={active ? `Rename ${name}` : `Open ${name}`} accessibilityState={{ selected: active }} onPress={onPress} style={{ minHeight: ui.compact ? 36 : 26, justifyContent: "center", paddingLeft: 9, paddingRight: active && canClose ? 2 : 9 }}>
-        <Text numberOfLines={1} style={{ fontSize: 12, maxWidth: 160, color: active ? c.foreground : c.foregroundMuted, fontWeight: active ? "500" : "400" }}>
+        <Text numberOfLines={1} style={{ fontSize: ui.size("sm", 12), maxWidth: 160, color: active ? c.foreground : c.foregroundMuted, fontWeight: active ? "500" : "400" }}>
           {name}
         </Text>
       </Pressable>

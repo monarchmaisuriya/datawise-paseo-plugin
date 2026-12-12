@@ -7,6 +7,7 @@ import { DatawiseApp } from "./client/app";
 import { chatRequestsLine, FOOTER_INSET, turnInProgress } from "./client/chat-requests";
 import { SqlFilePanel, SqliteFilePanel } from "./client/file-panels";
 import { SettingsScreen } from "./client/settings-screen";
+import { fontSize } from "./client/font-scale";
 import { receiveAgentOpen } from "./client/agent-open";
 import { receiveAgentChange } from "./client/agent-push";
 import { openDatawiseBeside } from "./client/layout";
@@ -24,7 +25,7 @@ function useRequestsOutsideDatawise() {
 function SidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
   const requests = useRequestsOutsideDatawise();
   const waiting = (requests.data?.requests ?? []).filter((request) => request.status === "pending").length;
-  return <SidebarRow icon="Database" active={currentScreen?.screenId === "main"} onPress={() => openScreen({ screenId: "main" })} trailing={waiting > 0 ? <Text style={{ color: theme.colors.statusWarning, fontSize: 12, fontWeight: "600", paddingRight: 8 }}>{waiting}</Text> : undefined} />;
+  return <SidebarRow icon="Database" active={currentScreen?.screenId === "main"} onPress={() => openScreen({ screenId: "main" })} trailing={waiting > 0 ? <Text style={{ color: theme.colors.statusWarning, fontSize: fontSize(theme, "sm", 12), fontWeight: "600", paddingRight: 8 }}>{waiting}</Text> : undefined} />;
 }
 
 // At the end of a chat, once its turn has finished: what this chat's waiting Datawise request asks for, how many more
@@ -47,7 +48,7 @@ function ChatRequests({ agentId, openScreen, theme }: PluginChatFooterItemProps)
     <View style={FOOTER_INSET}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Datawise request waiting for your approval: ${line.lead}${line.rest}. Review it in Datawise; nothing is written until you approve`} onPress={() => openScreen({ screenId: "main", params: { request: line.firstId } })} hitSlop={6} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 12, backgroundColor: pressed ? c.surface1 : "transparent" })}>
         <Icon name="Database" size={15} color={c.foregroundMuted} />
-        <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
+        <Text style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: fontSize(theme, "base", 13) }} numberOfLines={1}>
           <Text style={{ color: c.foreground }}>{line.lead}</Text>
           {line.soon ? <Text style={{ color: c.statusWarning }}>{line.rest}</Text> : line.rest}
         </Text>

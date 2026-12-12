@@ -7,6 +7,7 @@ import { answered, asked, closedConfirm, type ConfirmQuestion, type ConfirmState
 import { PendingContext } from "./pending";
 import { PreferencesContext } from "./preferences";
 import { BYTES_TAG, bytesSize, type ConnectionColor, type JobView, rpc, type StartResult } from "../shared/contracts";
+import { fontSize } from "./font-scale";
 import { waitForJob } from "./wait-for-job";
 
 export type Theme = PluginSurfaceProps["theme"];
@@ -14,22 +15,24 @@ export const MONO = Platform.select({ ios: "Menlo", android: "monospace", defaul
 
 function buildStyles(theme: Theme, compact: boolean) {
   const c = theme.colors;
+  const size = (role: Parameters<typeof fontSize>[1], original: number) => fontSize(theme, role, original);
   return {
     compact,
     theme,
     colors: c,
+    size,
     root: { flex: 1, minHeight: 0, backgroundColor: c.surface0 },
-    title: { color: c.foreground, fontSize: 15, fontWeight: "600" as const },
-    body: { color: c.foreground, fontSize: 13 },
-    mono: { color: c.foreground, fontSize: 12, fontFamily: MONO },
-    muted: { color: c.foregroundMuted, fontSize: 12 },
-    label: { color: c.foregroundMuted, fontSize: 12, fontWeight: "500" as const },
-    danger: { color: c.statusDanger, fontSize: 12 },
-    warning: { color: c.statusWarning, fontSize: 12 },
-    success: { color: c.statusSuccess, fontSize: 12 },
+    title: { color: c.foreground, fontSize: size("lg", 15), fontWeight: "600" as const },
+    body: { color: c.foreground, fontSize: size("base", 13) },
+    mono: { color: c.foreground, fontSize: size("code", 12), fontFamily: MONO },
+    muted: { color: c.foregroundMuted, fontSize: size("sm", 12) },
+    label: { color: c.foregroundMuted, fontSize: size("sm", 12), fontWeight: "500" as const },
+    danger: { color: c.statusDanger, fontSize: size("sm", 12) },
+    warning: { color: c.statusWarning, fontSize: size("sm", 12) },
+    success: { color: c.statusSuccess, fontSize: size("sm", 12) },
     row: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
     wrap: { flexDirection: "row" as const, flexWrap: "wrap" as const, alignItems: "center" as const, gap: 6 },
-    input: { borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, fontSize: 13, color: c.foreground, backgroundColor: c.surface1 },
+    input: { borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, fontSize: size("base", 13), color: c.foreground, backgroundColor: c.surface1 },
     card: { borderWidth: 1, borderColor: c.border, borderRadius: 8, backgroundColor: c.surface1, padding: 12, gap: 8 },
     divider: { height: 1, backgroundColor: c.border },
     toolbar: { flexDirection: "row" as const, flexWrap: "wrap" as const, alignItems: "center" as const, gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: c.border },
@@ -176,7 +179,7 @@ export function Btn({ label, title, icon, onPress, kind = "ghost", disabled = fa
       })}
     >
       {icon ? <Icon name={icon} size={14} color={fg} /> : null}
-      {label ? <Text style={{ color: fg, fontSize: 12, fontWeight: "500" }}>{label}</Text> : null}
+      {label ? <Text style={{ color: fg, fontSize: ui.size("sm", 12), fontWeight: "500" }}>{label}</Text> : null}
     </Pressable>
   );
 }
@@ -193,7 +196,7 @@ export function Chip({ label, on, onPress, disabled = false }: { label: string; 
       onPress={onPress}
       style={{ minHeight: ui.compact ? 32 : 24, justifyContent: "center", paddingHorizontal: 9, borderRadius: 6, borderWidth: 1, borderColor: on ? c.surface2 : c.border, backgroundColor: on ? c.surface2 : "transparent", opacity: disabled ? 0.45 : 1 }}
     >
-      <Text style={{ fontSize: 12, color: on ? c.foreground : c.foregroundMuted, fontWeight: on ? "500" : "400" }}>{label}</Text>
+      <Text style={{ fontSize: ui.size("sm", 12), color: on ? c.foreground : c.foregroundMuted, fontWeight: on ? "500" : "400" }}>{label}</Text>
     </Pressable>
   );
 }
@@ -208,7 +211,7 @@ export function Segmented<Value extends string>({ label, value, options, onChang
         const on = option.value === value;
         return (
           <Pressable key={option.value} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => onChange(option.value)} style={{ minHeight: ui.compact ? 32 : 24, justifyContent: "center", paddingHorizontal: 9, borderRadius: 5, backgroundColor: on ? c.surface0 : "transparent" }}>
-            <Text style={{ fontSize: 12, color: on ? c.foreground : c.foregroundMuted, fontWeight: on ? "500" : "400" }}>{option.label}</Text>
+            <Text style={{ fontSize: ui.size("sm", 12), color: on ? c.foreground : c.foregroundMuted, fontWeight: on ? "500" : "400" }}>{option.label}</Text>
           </Pressable>
         );
       })}
@@ -241,7 +244,7 @@ export function Pill({ text, kind = "neutral", detail }: { text: string; kind?: 
   const color = kind === "danger" ? c.statusDanger : kind === "warning" ? c.statusWarning : c.foregroundMuted;
   return (
     <View accessible accessibilityLabel={detail ?? text} style={{ flexShrink: 0, maxWidth: "100%", paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, borderWidth: 1, borderColor: color }}>
-      <Text numberOfLines={1} style={{ fontSize: 11, color, fontWeight: kind === "danger" ? "600" : "500" }}>
+      <Text numberOfLines={1} style={{ fontSize: ui.size("sm", 11), color, fontWeight: kind === "danger" ? "600" : "500" }}>
         {text}
       </Text>
     </View>

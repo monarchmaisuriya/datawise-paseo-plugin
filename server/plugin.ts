@@ -127,7 +127,9 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   server.handle(subscriptions.agentOpens, (_input, context) => {
     const push = (event: AgentEvent) => context.push(event);
     openers.add(push);
-    context.signal.addEventListener("abort", () => openers.delete(push));
+    return () => {
+      openers.delete(push);
+    };
   });
   // Tells every open Paseo window, and returns how many there were.
   const pushToWindows = async (event: AgentEvent) => {
@@ -147,10 +149,20 @@ export function contributeServer(host: Pick<PluginServerContext, "handle" | "reg
   // Connections an agent's test failed on; it may not test them again until the person tests or saves them.
   const agentTestFailures = new Set<string>();
   const agentTools = createAgentTools(store, pool, requests, logAgent, openInTab, { handlers, agentTestFailures, jobs, pushToWindows });
+  // Datawise tools each provider's Paseo tool policy blocked at its latest session open, for the settings screen.
+  const blockedByPolicy = new Map<string, string[]>();
+  server.handle(rpc.agentToolPolicy, guard(async () => ({ blocked: [...blockedByPolicy].map(([provider, tools]) => ({ provider, tools })).sort((left, right) => left.provider.localeCompare(right.provider)) })));
   // Declared once, with the same list for every session, so changing what is shared never makes sessions reopen.
   // Each tool checks the connection on every call. The handler does no work, because one that throws would stop
-  // every agent on the daemon from opening a session.
-  const removeAgentHook = server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...request.tools, ...agentTools] }));
+  // every agent on the daemon from opening a session. A host older than Paseo 0.21 sends no capabilities.
+  const removeAgentHook = server.addHook("agent.open.before", async ({ request }) => {
+    const disabled = new Set(request.capabilities?.disabledTools ?? []);
+    const blocked = agentTools.filter((tool) => disabled.has(tool.name)).map((tool) => tool.name).sort();
+    if (blocked.length > 0) blockedByPolicy.set(request.provider, blocked);
+    else blockedByPolicy.delete(request.provider);
+    if (request.capabilities?.tools === false) return request;
+    return { ...request, tools: [...request.tools, ...agentTools.filter((tool) => !disabled.has(tool.name))] };
+  });
 
   // Scaffold: each adapter now listens for its driver's 'error' events itself. These catch an emitter an adapter
   // missed, so it is logged instead of ending the daemon. Remove when a release has logged no stray driver error.

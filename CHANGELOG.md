@@ -2,6 +2,14 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.13.0] - 2026-12-12
+
+- When an agent leaves a Datawise request waiting for your approval, Paseo shows a notification ("Datawise request waiting") that opens that agent's chat, where the request footer leads to it. Nothing is shown while you are already looking at that chat.
+- Agents whose provider cannot take plugin tools no longer get Datawise tools, and a tool your provider's Paseo tool policy blocks is left out of the agent's session.
+- Datawise preferences show one muted line per provider whose tool policy blocks Datawise tools, such as "Blocked by tool policy for codex: datawise_query, datawise_read".
+- Datawise text follows Paseo's text size setting: labels, buttons, tables, the SQL editor and the chat footer grow and shrink with it.
+- The README explains how to mark Datawise as a required plugin on a shared daemon.
+
 ## [0.12.0] - 2026-12-12
 
 - Requires Paseo 0.21.1 or later on the daemon and app, and builds against `@getpaseo/plugin` 0.21.1. Paseo 0.20 daemons and apps no longer load this version; update Paseo first.
