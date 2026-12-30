@@ -17,7 +17,7 @@ Requires Paseo 0.21.1 or later, and `npm` on the daemon machine's `PATH`.
 ## Install
 
 ```bash
-paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.13.0
+paseo plugin install git:https://github.com/monarchmaisuriya/datawise-paseo-plugin.git --ref v0.13.1
 ```
 
 To move to a later release, pick a tag from the [releases page](https://github.com/monarchmaisuriya/datawise/releases) and put it in place of `<tag>`:
