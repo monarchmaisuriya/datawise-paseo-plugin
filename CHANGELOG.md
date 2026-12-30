@@ -2,6 +2,10 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org): while the version is below 1.0.0, a minor release may include breaking changes.
 
+## [0.13.1] - 2026-12-30
+
+- Built against and checked on Paseo 0.23.2. Still runs on Paseo 0.21.1 or later.
+
 ## [0.13.0] - 2026-12-12
 
 - When an agent leaves a Datawise request waiting for your approval, Paseo shows a notification ("Datawise request waiting") that opens that agent's chat, where the request footer leads to it. Nothing is shown while you are already looking at that chat.
